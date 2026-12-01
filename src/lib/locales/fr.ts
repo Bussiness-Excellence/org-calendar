@@ -508,5 +508,8 @@ export const fr: Record<string, string> = {
   "{n} people assigned": "{n} personnes attribuées",
   "Not assigned to anyone yet.": "Attribué à personne pour l’instant.",
   "Everyone assigned must belong to this organization.": "Toutes les personnes attribuées doivent appartenir à cette organisation.",
-  "Choose departments or sub-groups from this organization.": "Choisissez des départements ou sous-groupes de cette organisation."
+  "Choose departments or sub-groups from this organization.": "Choisissez des départements ou sous-groupes de cette organisation.",
+  "Others": "Autres",
+  "Choose one or more teams": "Choisissez une ou plusieurs équipes",
+  "Type the team name": "Saisissez le nom de l'équipe"
 };

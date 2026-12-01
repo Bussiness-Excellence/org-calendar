@@ -550,5 +550,8 @@ export const ar: Record<string, string> = {
   "{n} people assigned": "{n} أشخاص مُسندون",
   "Not assigned to anyone yet.": "غير مُسند لأحد بعد.",
   "Everyone assigned must belong to this organization.": "يجب أن يكون كل من يُسند إليهم من هذه المؤسسة.",
-  "Choose departments or sub-groups from this organization.": "اختر أقسامًا أو مجموعات من هذه المؤسسة."
+  "Choose departments or sub-groups from this organization.": "اختر أقسامًا أو مجموعات من هذه المؤسسة.",
+  "Others": "أخرى",
+  "Choose one or more teams": "اختر فريقًا أو أكثر",
+  "Type the team name": "اكتب اسم الفريق"
 };

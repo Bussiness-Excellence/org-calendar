@@ -39,6 +39,7 @@ import {
   audienceGroupsOf,
   eventName,
 } from '@/lib/calendar-context';
+import { splitTeams, useOrgTeams } from '@/lib/teams';
 import { dateTitle, displayTime, localDateString, monthTitle, monthWeeks, parseLocalDate, shortDateTitle, shortStampLabel, stampLabel, weekdayLabels } from '@/lib/calendar-date';
 import { eventPalette } from '@/constants/colors';
 import { arrowForward, backIcon, dateLocale, forwardIcon, t, tn } from '@/lib/i18n';
@@ -340,7 +341,8 @@ export default function CalendarScreen() {
   };
 
   // Teams already used on events, for suggestions in the form
-  const teamSuggestions = useMemo(() => {
+  const orgTeams = useOrgTeams();
+  const usedTeams = useMemo(() => {
     const seen = new Map<string, string>();
     for (const event of events) {
       const team = event.team?.trim();
@@ -348,6 +350,10 @@ export default function CalendarScreen() {
     }
     return [...seen.values()].sort((a, b) => a.localeCompare(b));
   }, [events]);
+  // The organization's team list; until one is set up, the teams already used on events.
+  const teamSuggestions = orgTeams.length
+    ? orgTeams
+    : [...new Set(usedTeams.flatMap((team) => splitTeams(team)))];
   const eventColor = (event: CalendarEvent) => event.color || groupColor(event.group_id);
   const groupColor = (id: string) =>
     groups.find((group) => group.id === id)?.color || eventPalette[0];
@@ -1465,21 +1471,16 @@ function EventForm({
       />
     </>
   );
-  const teamQuery = draft.team.trim().toLowerCase();
-  const teamMatches = teamSuggestions
-    .filter((team) => team.toLowerCase() !== teamQuery && (!teamQuery || team.toLowerCase().includes(teamQuery)))
-    .slice(0, 8);
   return (
     <View>
       {requiredInput('topic', t('Topic'), t('e.g. Cycle planning, product training'))}
-      {requiredInput('team', t('Team'), t('e.g. Eagles 1, Falcons'))}
-      {teamMatches.length ? (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[styles.choiceScroll, { marginTop: 8 }]}>
-          {teamMatches.map((team) => (
-            <ChoiceChip key={team} label={team} selected={false} onPress={() => setField('team', team)} />
-          ))}
-        </ScrollView>
-      ) : null}
+      <TeamPicker
+        value={draft.team}
+        onChange={(value) => setField('team', value)}
+        options={teamSuggestions}
+        colors={colors}
+        testIDPrefix={testIDPrefix}
+      />
       {requiredInput('location', t('Location'), t('e.g. Banha office, online'))}
 
       <Text style={[styles.fieldLabel, styles.fieldGap, { color: colors.secondaryForeground }]}>
@@ -1845,6 +1846,115 @@ function AssigneePicker({
   );
 }
 
+/** Team: a dropdown of the organization's teams (several can be ticked) plus "Others" with a typed name. */
+function TeamPicker({
+  value,
+  onChange,
+  options,
+  colors,
+  testIDPrefix,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  options: string[];
+  colors: ReturnType<typeof useColors>;
+  testIDPrefix: string;
+}) {
+  const parts = splitTeams(value);
+  const known = new Map(options.map((name) => [name.toLowerCase(), name]));
+  const chosen = options.filter((name) => parts.some((part) => part.toLowerCase() === name.toLowerCase()));
+  const otherParts = parts.filter((part) => !known.has(part.toLowerCase()));
+  const [open, setOpen] = useState(false);
+  const [othersOn, setOthersOn] = useState(otherParts.length > 0);
+  const [otherText, setOtherText] = useState(otherParts.join(', '));
+  const othersActive = othersOn || otherParts.length > 0;
+
+  const compose = (names: string[], others: boolean, text: string) =>
+    onChange([...options.filter((name) => names.includes(name)), ...(others ? splitTeams(text) : [])].join(', '));
+  const toggle = (name: string) =>
+    compose(chosen.includes(name) ? chosen.filter((x) => x !== name) : [...chosen, name], othersActive, otherText);
+  const toggleOthers = () => {
+    const next = !othersActive;
+    setOthersOn(next);
+    if (!next) setOtherText('');
+    compose(chosen, next, next ? otherText : '');
+  };
+  const summary = parts.length ? parts.join(', ') : '';
+
+  const row = (key: string, label: string, selected: boolean, onPress: () => void) => (
+    <Pressable
+      key={key}
+      testID={`${testIDPrefix}-team-option-${key}`}
+      onPress={onPress}
+      style={({ pressed }) => [styles.teamRow, { borderTopColor: colors.border }, pressed && { opacity: 0.7 }]}
+      accessibilityRole="checkbox"
+      accessibilityState={{ checked: selected }}
+    >
+      <View
+        style={[
+          styles.teamCheck,
+          { borderColor: selected ? colors.primary : colors.border, backgroundColor: selected ? colors.primary : 'transparent' },
+        ]}
+      >
+        {selected ? <Feather name="check" size={12} color={colors.primaryForeground} /> : null}
+      </View>
+      <Text style={[styles.teamRowText, { color: colors.foreground }]}>{label}</Text>
+    </Pressable>
+  );
+
+  return (
+    <>
+      <Text style={[styles.fieldLabel, styles.fieldGap, { color: colors.secondaryForeground }]}>
+        {t('Team')} <Text style={{ color: colors.destructive }}>*</Text>
+      </Text>
+      <Pressable
+        testID={`${testIDPrefix}-team`}
+        onPress={() => setOpen((v) => !v)}
+        style={[styles.fieldInput, styles.teamField, { backgroundColor: colors.card, borderColor: open ? colors.primary : colors.border }]}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+      >
+        <Text
+          numberOfLines={2}
+          style={[styles.teamFieldText, { color: summary ? colors.foreground : colors.mutedForeground }]}
+        >
+          {summary || t('Choose one or more teams')}
+        </Text>
+        <Feather name={open ? 'chevron-up' : 'chevron-down'} size={17} color={colors.mutedForeground} />
+      </Pressable>
+      {open ? (
+        <View style={[styles.teamList, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          {options.map((name, index) => row(String(index + 1), name, chosen.includes(name), () => toggle(name)))}
+          {row('others', t('Others'), othersActive, toggleOthers)}
+          {othersActive ? (
+            <TextInput
+              testID={`${testIDPrefix}-team-other`}
+              value={otherText}
+              onChangeText={(text) => {
+                setOtherText(text);
+                compose(chosen, true, text);
+              }}
+              placeholder={t('Type the team name')}
+              placeholderTextColor={colors.mutedForeground}
+              maxLength={100}
+              autoFocus={!otherText}
+              style={[styles.fieldInput, styles.teamOther, { color: colors.foreground, backgroundColor: colors.background, borderColor: colors.border }]}
+            />
+          ) : null}
+          <Pressable
+            testID={`${testIDPrefix}-team-done`}
+            onPress={() => setOpen(false)}
+            style={[styles.teamDone, { borderTopColor: colors.border }]}
+            accessibilityRole="button"
+          >
+            <Text style={[styles.teamDoneText, { color: colors.primary }]}>{t('Done')}</Text>
+          </Pressable>
+        </View>
+      ) : null}
+    </>
+  );
+}
+
 function ChoiceChip({
   label,
   selected,
@@ -2082,6 +2192,15 @@ const styles = StyleSheet.create({
   sheetTitle: { fontSize: 20, fontFamily: 'Inter_700Bold', letterSpacing: -0.4 },
   sheetSubtitle: { fontSize: 12, marginTop: 4, lineHeight: 18 },
   eventPlace: { fontFamily: 'Inter_700Bold' },
+  teamField: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  teamFieldText: { flex: 1, fontSize: 15, fontFamily: 'Inter_500Medium' },
+  teamList: { marginTop: 6, borderWidth: 1, borderRadius: 12, overflow: 'hidden' },
+  teamRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 11, borderTopWidth: StyleSheet.hairlineWidth },
+  teamCheck: { width: 20, height: 20, borderRadius: 6, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
+  teamRowText: { flex: 1, fontSize: 14, fontFamily: 'Inter_500Medium' },
+  teamOther: { marginHorizontal: 12, marginBottom: 10 },
+  teamDone: { alignItems: 'center', paddingVertical: 11, borderTopWidth: StyleSheet.hairlineWidth },
+  teamDoneText: { fontSize: 14, fontFamily: 'Inter_700Bold' },
   strongValue: { fontFamily: 'Inter_700Bold' },
   closeButton: { padding: 3 },
   formError: { borderRadius: 9, padding: 10, marginBottom: 13 },
