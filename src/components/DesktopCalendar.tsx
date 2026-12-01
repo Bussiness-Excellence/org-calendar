@@ -129,7 +129,7 @@ export function DesktopCalendar(props: DesktopCalendarProps) {
     if (rest.length || !sections.length) sections.push({ key: 'none', title: t('Departments'), depts: rest });
     return sections;
   }, [directorates, topGroups]);
-  const [hiddenDirs, setHiddenDirs] = useState<string[]>([]);
+  const [openDirs, setOpenDirs] = useState<string[]>([]);
   const renderDept = (dept: CalendarGroup) => {
             const subs = subGroupsOf(groups, dept.id);
             const deptSelected = groupFilter === dept.id;
@@ -437,7 +437,8 @@ export function DesktopCalendar(props: DesktopCalendarProps) {
           <MiniMonth colors={colors} cursor={cursor} setCursor={setCursor} selectedDate={selectedDate} byDate={byDate} onPick={pickDay} />
 
           {dirSections.map((section) => {
-            const collapsed = section.key !== 'none' && hiddenDirs.includes(section.key);
+            // directorates start folded; a click opens one (the one holding the chosen department stays open)
+            const collapsed = section.key !== 'none' && !openDirs.includes(section.key) && !section.depts.some((d) => d.id === groupFilter || subGroupsOf(groups, d.id).some((sub) => sub.id === groupFilter));
             return (
               <View key={section.key} style={styles.dirSection}>
                 {section.key === 'none' ? (
@@ -445,7 +446,7 @@ export function DesktopCalendar(props: DesktopCalendarProps) {
                 ) : (
                   <Pressable
                     testID={`dir-${section.title}`}
-                    onPress={() => setHiddenDirs((list) => (list.includes(section.key) ? list.filter((k) => k !== section.key) : [...list, section.key]))}
+                    onPress={() => setOpenDirs((list) => (list.includes(section.key) ? list.filter((k) => k !== section.key) : [...list, section.key]))}
                     style={styles.dirHead}
                     accessibilityRole="button"
                     accessibilityState={{ expanded: !collapsed }}
