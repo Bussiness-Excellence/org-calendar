@@ -129,7 +129,7 @@ export function chipColors(color: string, scheme: 'light' | 'dark' | string): { 
   const hex = (v: number[]) => `#${v.map((c) => c.toString(16).padStart(2, '0')).join('')}`;
   const dark = scheme === 'dark';
   return {
-    background: `rgba(${rgb.join(', ')}, ${dark ? 0.2 : 0.12})`,
+    background: `rgba(${rgb.join(', ')}, ${dark ? 0.1 : 0.05})`,
     text: hex(dark ? mix(255, 0.5) : mix(0, 0.45)),
     bar: color,
     /** the department colour in a deeper, darker shade (for white text) */

@@ -25,9 +25,10 @@ import {
   useCalendar,
   type CalendarGroup,
   type CalendarPerson,
+  type Directorate,
   type Role,
 } from '@/lib/calendar-context';
-import { departmentsOf, findGroup, groupPath, inTree, membersOf, orderedGroups, subGroupsOf } from '@/lib/departments';
+import { departmentsOf, findGroup, groupPath, inTree, membersOf, orderedGroups, subGroupsOf, superScope, teamsOfDirectorate } from '@/lib/departments';
 import { pickLogo } from '@/lib/logo-picker';
 import { AdminError, callAdmin, supabase } from '@/lib/supabase';
 import { FREE_USER_LIMIT, UNLIMITED_USER_LIMIT, proYearlyTotal } from '@/lib/supabase-config';
@@ -49,6 +50,8 @@ export default function AdminScreen() {
   const insets = useSafeAreaInsets();
   const { profile, org } = useCalendar();
   const superAdmin = isSuperAdmin(profile);
+  // A super admin limited to one directorate manages only its departments and people.
+  const owner = superAdmin && !superScope(profile);
 
   return (
     <View style={[styles.root, { backgroundColor: colors.background }]}>
@@ -64,8 +67,8 @@ export default function AdminScreen() {
         </View>
         {superAdmin ? (
           <>
-            <OrganizationSection colors={colors} />
-            <PlanSection colors={colors} />
+            {owner ? <OrganizationSection colors={colors} /> : null}
+            {owner ? <PlanSection colors={colors} /> : null}
             <TeamsSection colors={colors} />
             <PeopleSection colors={colors} />
           </>
@@ -309,7 +312,11 @@ function PlanSection({ colors }: { colors: Colors }) {
 // ---------------------------------------------------------------- teams
 
 function TeamsSection({ colors }: { colors: Colors }) {
-  const { groups, people, events, refresh } = useCalendar();
+  const { groups: allGroups, directorates, profile, people, events, refresh } = useCalendar();
+  const scope = superScope(profile);
+  // A directorate super admin sees and edits only their directorate's departments.
+  const groups = teamsOfDirectorate(allGroups, scope);
+  const [directorate, setDirectorate] = useState<string>('');
   const [editing, setEditing] = useState<CalendarGroup | 'new' | null>(null);
   const [name, setName] = useState('');
   const [color, setColor] = useState(eventPalette[0]);
@@ -327,6 +334,7 @@ function TeamsSection({ colors }: { colors: Colors }) {
     const parentColor = parentId ? groups.find((g) => g.id === parentId)?.color : undefined;
     setColor(team === 'new' ? parentColor || eventPalette[groups.length % eventPalette.length] : team.color || eventPalette[0]);
     setParent(team === 'new' ? parentId : team.parent_id ?? '');
+    setDirectorate(team === 'new' ? scope ?? directorates[0]?.id ?? '' : team.directorate_id ?? '');
     setError('');
     setConfirmDelete(false);
   };
@@ -337,7 +345,9 @@ function TeamsSection({ colors }: { colors: Colors }) {
     setBusy(true);
     setError('');
     try {
-      const fields = { name: name.trim(), color, parent_id: parent || null };
+      const fields: Record<string, unknown> = { name: name.trim(), color, parent_id: parent || null };
+      // a department's directorate (sub-groups follow their department)
+      if (!parent && directorates.length) fields.directorate_id = scope ?? (directorate || null);
       const result =
         editing === 'new'
           ? await supabase.from('groups').insert({ ...fields, sort_order: groups.length })
@@ -425,7 +435,12 @@ function TeamsSection({ colors }: { colors: Colors }) {
       {departments.length === 0 ? (
         <Text style={[styles.empty, { color: colors.mutedForeground }]}>{t('No departments yet. Add your first one, for example “Marketing” or “Sales”.')}</Text>
       ) : (
-        departments.map((dept) => (
+        dirSections(directorates, departments, scope).map((section) => (
+          <View key={section.key}>
+            {section.title ? (
+              <Text style={[styles.dirHeading, { color: colors.primary, borderTopColor: colors.border }]}>{section.title.toUpperCase()}</Text>
+            ) : null}
+            {section.depts.map((dept) => (
           <View key={dept.id}>
             {row(dept, false)}
             {subGroupsOf(groups, dept.id).map((sub) => row(sub, true))}
@@ -438,6 +453,8 @@ function TeamsSection({ colors }: { colors: Colors }) {
               <Feather name="plus" size={13} color={colors.primary} />
               <Text style={[styles.addSubText, { color: colors.primary }]}>{t('Add sub-group to {name}', { name: dept.name })}</Text>
             </Pressable>
+          </View>
+            ))}
           </View>
         ))
       )}
@@ -463,6 +480,17 @@ function TeamsSection({ colors }: { colors: Colors }) {
           maxLength={80}
           autoCapitalize="words"
         />
+        {!scope && directorates.length > 0 && !parent ? (
+          <>
+            <Text style={[styles.fieldLabel, { color: colors.secondaryForeground, marginTop: 14 }]}>{t('Directorate')}</Text>
+            <Chips
+              options={directorates.map((d) => ({ value: d.id, label: d.name }))}
+              value={directorate}
+              onChange={setDirectorate}
+              colors={colors}
+            />
+          </>
+        ) : null}
         <Text style={[styles.fieldLabel, { color: colors.secondaryForeground, marginTop: 14 }]}>{t('Belongs to')}</Text>
         {targetHasSubs ? (
           <Text style={[styles.hint, { color: colors.mutedForeground }]}>{t('This department has sub-groups, so it stays a department.')}</Text>
@@ -470,7 +498,9 @@ function TeamsSection({ colors }: { colors: Colors }) {
           <Chips
             options={[
               { value: '', label: t('Nothing (it is a department)') },
-              ...departments.filter((d) => d.id !== target?.id).map((d) => ({ value: d.id, label: d.name, color: d.color })),
+              ...departments
+                .filter((d) => d.id !== target?.id && (!directorates.length || !directorate || d.directorate_id === directorate || d.id === parent))
+                .map((d) => ({ value: d.id, label: d.name, color: d.color })),
             ]}
             value={parent}
             onChange={setParent}
@@ -517,6 +547,16 @@ function TeamsSection({ colors }: { colors: Colors }) {
   );
 }
 
+/** Departments grouped under their directorate; a single untitled section when there is one tree. */
+function dirSections(directorates: Directorate[], departments: CalendarGroup[], scope: string | null) {
+  if (!directorates.length || scope) return [{ key: 'all', title: '', depts: departments }];
+  const known = new Set(directorates.map((d) => d.id));
+  const sections = directorates.map((d) => ({ key: d.id, title: d.name, depts: departments.filter((g) => g.directorate_id === d.id) }));
+  const rest = departments.filter((g) => !g.directorate_id || !known.has(g.directorate_id));
+  if (rest.length) sections.push({ key: 'none', title: t('Other departments'), depts: rest });
+  return sections.filter((sec) => sec.depts.length > 0);
+}
+
 // ---------------------------------------------------------------- people
 
 interface PersonDraft {
@@ -526,13 +566,27 @@ interface PersonDraft {
   role: Role;
   group_id: string;
   password: string;
+  /** super admins: the directorate they manage ('' = the whole company) */
+  directorate_id: string;
 }
 
 function PeopleSection({ colors }: { colors: Colors }) {
-  const { people, groups, org, userId, refresh } = useCalendar();
+  const { people: allPeople, groups: allGroups, directorates, profile, org, userId, refresh } = useCalendar();
+  const scope = superScope(profile);
+  // A directorate super admin manages only their directorate's teams and people.
+  const groups = teamsOfDirectorate(allGroups, scope);
+  const people = useMemo(
+    () =>
+      scope
+        ? allPeople.filter((p) =>
+            p.role === 'super_admin' ? p.directorate_id === scope : !!p.group_id && groups.some((g) => g.id === p.group_id),
+          )
+        : allPeople,
+    [allPeople, groups, scope],
+  );
   const [search, setSearch] = useState('');
   const [editing, setEditing] = useState<CalendarPerson | 'new' | null>(null);
-  const [draft, setDraft] = useState<PersonDraft>({ full_name: '', email: '', title: '', role: 'user', group_id: '', password: '' });
+  const [draft, setDraft] = useState<PersonDraft>({ full_name: '', email: '', title: '', role: 'user', group_id: '', password: '', directorate_id: '' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [limitHit, setLimitHit] = useState(false);
@@ -557,7 +611,7 @@ function PeopleSection({ colors }: { colors: Colors }) {
     setResetPassword('');
     setDraft(
       person === 'new'
-        ? { full_name: '', email: '', title: '', role: 'user', group_id: groups[0]?.id ?? '', password: tempPassword() }
+        ? { full_name: '', email: '', title: '', role: 'user', group_id: groups[0]?.id ?? '', password: tempPassword(), directorate_id: scope ?? '' }
         : {
             full_name: person.full_name,
             email: person.email,
@@ -565,6 +619,7 @@ function PeopleSection({ colors }: { colors: Colors }) {
             role: person.role,
             group_id: person.group_id ?? (person.role === 'super_admin' ? '' : groups[0]?.id ?? ''),
             password: '',
+            directorate_id: person.directorate_id ?? '',
           },
     );
   };
@@ -599,7 +654,7 @@ function PeopleSection({ colors }: { colors: Colors }) {
     if (editing === 'new') {
       if (draft.password.length < 6) return setError(t('The temporary password must be at least 6 characters.'));
       return run(
-        () => callAdmin('create_user', { ...draft, group_id: draft.group_id || null }),
+        () => callAdmin('create_user', { ...draft, group_id: draft.group_id || null, directorate_id: draft.directorate_id || null }),
         t('{name} was added. Share their email and temporary password: {password}', { name: draft.full_name.trim(), password: draft.password }),
       );
     }
@@ -613,6 +668,7 @@ function PeopleSection({ colors }: { colors: Colors }) {
           title: draft.title,
           role: draft.role,
           group_id: draft.group_id || null,
+          ...(directorates.length ? { directorate_id: draft.directorate_id || null } : {}),
         }),
       t('Changes saved.'),
     );
@@ -663,6 +719,9 @@ function PeopleSection({ colors }: { colors: Colors }) {
             </Text>
             <Text numberOfLines={1} style={[styles.rowMeta, { color: colors.mutedForeground }]}>
               {roleLabel(person.role, findGroup(groups, person.group_id))}
+              {person.role === 'super_admin' && person.directorate_id
+                ? ` · ${directorates.find((d) => d.id === person.directorate_id)?.name ?? ''}`
+                : ''}
               {teamName(person.group_id) ? ` · ${teamName(person.group_id)}` : person.role === 'super_admin' ? '' : ` · ${t('No department')}`}
               {!person.is_active ? ` · ${t('Deactivated')}` : ''}
             </Text>
@@ -685,13 +744,28 @@ function PeopleSection({ colors }: { colors: Colors }) {
         <Chips options={roleOptions} value={draft.role} onChange={(v) => set('role', v)} colors={colors} />
         <Text style={[styles.hint, { color: colors.mutedForeground }]}>
           {draft.role === 'super_admin'
-            ? t('Can manage the whole organization, its departments and people.')
+            ? draft.directorate_id
+              ? t('Can manage {name}: its departments, events and people.', {
+                  name: directorates.find((d) => d.id === draft.directorate_id)?.name ?? t('Directorate'),
+                })
+              : t('Can manage the whole organization, its departments and people.')
             : draft.role === 'group_admin'
               ? findGroup(groups, draft.group_id)?.parent_id
                 ? t('Manages this sub-group’s events.')
                 : t('Manages this department and all its sub-groups.')
               : t('Adds and sees their own and shared events.')}
         </Text>
+        {draft.role === 'super_admin' && !scope && directorates.length ? (
+          <>
+            <Text style={[styles.fieldLabel, { color: colors.secondaryForeground, marginTop: 14 }]}>{t('Super admin of')}</Text>
+            <Chips
+              options={[{ value: '', label: t('The whole company') }, ...directorates.map((d) => ({ value: d.id, label: d.name }))]}
+              value={draft.directorate_id}
+              onChange={(v) => set('directorate_id', v)}
+              colors={colors}
+            />
+          </>
+        ) : null}
         <Text style={[styles.fieldLabel, { color: colors.secondaryForeground, marginTop: 14 }]}>
           {draft.role === 'super_admin' ? t('Department or sub-group (optional)') : t('Department or sub-group')}
         </Text>
@@ -893,6 +967,7 @@ const styles = StyleSheet.create({
   subListRow: { paddingStart: 14 },
   addSubRow: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingStart: 40, paddingVertical: 8 },
   addSubText: { fontSize: 12, fontFamily: 'Inter_600SemiBold' },
+  dirHeading: { fontSize: 11, fontFamily: 'Inter_700Bold', letterSpacing: 1.1, paddingTop: 14, paddingBottom: 4, marginTop: 6, borderTopWidth: StyleSheet.hairlineWidth },
   teamSwatch: { width: 12, height: 32, borderRadius: 4 },
   rowTitle: { fontSize: 14, fontFamily: 'Inter_600SemiBold' },
   rowMeta: { fontSize: 11, lineHeight: 16 },

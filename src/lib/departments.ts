@@ -1,14 +1,34 @@
 // Departments and sub-groups.
 //
 // A team (CalendarGroup) without a parent is a department; one with a parent
-// is a sub-group of that department. Only two levels exist.
+// is a sub-group of that department. Only two levels exist. Departments
+// belong to a directorate (a separate tree with its own super admins).
 // A 'group_admin' of a department manages the department and all its
 // sub-groups; a 'group_admin' of a sub-group manages that sub-group only.
 // The database enforces the same rules (supabase/migrations/005_departments.sql).
 
 import type { CalendarGroup, CalendarPerson, CalendarProfile } from './calendar-context';
 
-type Group = Pick<CalendarGroup, 'id' | 'name' | 'parent_id' | 'sort_order'>;
+type Group = Pick<CalendarGroup, 'id' | 'name' | 'parent_id' | 'sort_order' | 'directorate_id'>;
+
+/**
+ * Directorates: a super admin with a directorate_id manages only the departments
+ * of that directorate; one without manages the whole company (the owner).
+ */
+export function superScope(profile: Pick<CalendarProfile, 'role' | 'directorate_id'> | null): string | null {
+  return profile?.role === 'super_admin' ? profile.directorate_id ?? null : null;
+}
+
+/** Is this super admin over team `groupId`? */
+function superOver(profile: CalendarProfile, groups: Group[], groupId: string): boolean {
+  const scope = superScope(profile);
+  return !scope || findGroup(groups, groupId)?.directorate_id === scope;
+}
+
+/** The teams of one directorate (all teams when `directorateId` is empty). */
+export function teamsOfDirectorate<G extends Group>(groups: G[], directorateId: string | null | undefined): G[] {
+  return directorateId ? groups.filter((group) => group.directorate_id === directorateId) : groups;
+}
 
 const byOrder = (a: Group, b: Group) => (a.sort_order ?? 0) - (b.sort_order ?? 0) || a.name.localeCompare(b.name);
 
@@ -63,7 +83,7 @@ export function orderedGroups<G extends Group>(groups: G[]): G[] {
 /** The teams this person manages (all of them for a super admin). */
 export function managedGroupIds(profile: CalendarProfile | null, groups: Group[]): Set<string> {
   if (!profile) return new Set();
-  if (profile.role === 'super_admin') return new Set(groups.map((group) => group.id));
+  if (profile.role === 'super_admin') return new Set(teamsOfDirectorate(groups, superScope(profile)).map((group) => group.id));
   if (profile.role === 'group_admin' && profile.group_id) {
     const own = profile.group_id;
     return new Set(groups.filter((group) => group.id === own || group.parent_id === own).map((group) => group.id));
@@ -74,7 +94,7 @@ export function managedGroupIds(profile: CalendarProfile | null, groups: Group[]
 /** Can this person manage events and people of team `groupId`? */
 export function manages(profile: CalendarProfile | null, groups: Group[], groupId: string | null | undefined): boolean {
   if (!profile || !groupId) return false;
-  if (profile.role === 'super_admin') return true;
+  if (profile.role === 'super_admin') return superOver(profile, groups, groupId);
   return profile.role === 'group_admin' && !!profile.group_id && inTree(groups, groupId, profile.group_id);
 }
 

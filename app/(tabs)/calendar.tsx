@@ -70,6 +70,7 @@ export default function CalendarScreen() {
     profile,
     org,
     approvalsOn,
+    directorates,
     groups,
     people,
     events,
@@ -137,7 +138,7 @@ export default function CalendarScreen() {
   const managed = managedGroupIds(profile, groups);
   const isManager = elevated || managed.size > 0;
   const groupOptions = orderedGroups(
-    elevated ? groups : managed.size ? groups.filter((group) => managed.has(group.id)) : groups.filter((group) => group.id === profile?.group_id),
+    managed.size ? groups.filter((group) => managed.has(group.id)) : groups.filter((group) => group.id === profile?.group_id),
   );
   const canAssign = (person: CalendarPerson) => person.id !== userId && (elevated || manages(profile, groups, person.group_id));
 
@@ -428,6 +429,7 @@ export default function CalendarScreen() {
           org={org}
           profile={profile}
           showAdmin={elevated || !!org?.is_platform_admin}
+          directorates={directorates}
           groups={groupOptions}
           people={people}
           onAssign={(person) => openNewEvent(person)}

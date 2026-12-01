@@ -5,7 +5,9 @@
 //    register_org     a new company signs up: name, logo, first super admin
 //  Any signed-in person:
 //    delete_self      delete my account (Google Play account-deletion requirement)
-//  Super admin of a company (always limited to THEIR company):
+//  Super admin of a company (always limited to THEIR company; a super admin
+//  with a directorate_id is further limited to that directorate's people
+//  and departments, and cannot delete or rename the company):
 //    delete_org       delete the whole organization and all its data
 //    create_user, update_user, reset_password, set_active, delete_user,
 //    last_logins, update_org
@@ -200,7 +202,7 @@ Deno.serve(async (req) => {
     // ---------------- company super admin actions ----------------
     const { data: me } = await admin
       .from('user_profiles')
-      .select('org_id, role, is_active')
+      .select('org_id, role, is_active, directorate_id')
       .eq('id', caller.id)
       .maybeSingle();
     // Removes a whole organization: its data (cascades), its logo files and every login.
@@ -240,6 +242,10 @@ Deno.serve(async (req) => {
 
     if (!me?.is_active || me.role !== 'super_admin') return fail('Only a super admin can do this.', 403);
     const orgId: string = me.org_id;
+    // A super admin with a directorate manages only that directorate; without one, the whole company.
+    const scope: string | null = me.directorate_id ?? null;
+    if (scope && (action === 'delete_org' || action === 'update_org'))
+      return fail('Only the company owner can do this.', 403);
 
     // ---------------- super admin: delete the whole organization ----------------
     if (action === 'delete_org') {
@@ -252,20 +258,44 @@ Deno.serve(async (req) => {
     }
 
     // Every person this function touches must belong to the caller's company.
+    const teamDirectorate = async (groupId: string | null) => {
+      if (!groupId) return null;
+      const { data } = await admin.from('groups').select('directorate_id').eq('id', groupId).eq('org_id', orgId).maybeSingle();
+      return (data?.directorate_id as string | null) ?? null;
+    };
+    // ...and, for a directorate super admin, to their directorate.
     const targetInOrg = async (id: unknown) => {
       if (!UUID_RE.test(String(id ?? ''))) return null;
       const { data } = await admin
         .from('user_profiles')
-        .select('id, role, group_id, email, is_active')
+        .select('id, role, group_id, email, is_active, directorate_id')
         .eq('id', String(id))
         .eq('org_id', orgId)
         .maybeSingle();
-      return data;
+      if (!data || !scope) return data;
+      const dir = data.role === 'super_admin' ? data.directorate_id : await teamDirectorate(data.group_id);
+      return dir === scope ? data : null;
     };
     const teamInOrg = async (id: unknown) => {
       if (!UUID_RE.test(String(id ?? ''))) return null;
-      const { data } = await admin.from('groups').select('id').eq('id', String(id)).eq('org_id', orgId).maybeSingle();
+      const { data } = await admin
+        .from('groups')
+        .select('id, directorate_id')
+        .eq('id', String(id))
+        .eq('org_id', orgId)
+        .maybeSingle();
+      if (!data || (scope && data.directorate_id !== scope)) return null;
       return data;
+    };
+    // The directorate a super admin is limited to: forced for a directorate super admin;
+    // chosen by the owner (empty = the whole company).
+    const directorateFor = async (value: unknown): Promise<string | null | 'invalid'> => {
+      if (scope) return scope;
+      const id = String(value ?? '');
+      if (!id) return null;
+      if (!UUID_RE.test(id)) return 'invalid';
+      const { data } = await admin.from('directorates').select('id').eq('id', id).eq('org_id', orgId).maybeSingle();
+      return data ? (data.id as string) : 'invalid';
     };
     const isLastSuper = async (id: string) => {
       const { count } = await admin
@@ -315,6 +345,9 @@ Deno.serve(async (req) => {
           if (clash) return fail(`${clash} already manages that department or sub-group.`, 409);
         }
 
+        const directorateId = role === 'super_admin' ? await directorateFor(payload.directorate_id) : null;
+        if (directorateId === 'invalid') return fail('That directorate no longer exists.');
+
         const plan = await orgPlan(admin, orgId);
         if (!plan.pro && plan.active >= plan.limit) return limitReached(plan.limit);
 
@@ -338,6 +371,7 @@ Deno.serve(async (req) => {
           title: cleanText(payload.title, 120) || null,
           group_id: groupId,
           role,
+          directorate_id: directorateId,
           is_active: true,
           must_change_password: true,
           created_by: caller.id,
@@ -370,6 +404,16 @@ Deno.serve(async (req) => {
         if (nextRole === 'group_admin' && nextGroup) {
           const clash = await managerClash(nextGroup, target.id);
           if (clash) return fail(`${clash} already manages that department or sub-group.`, 409);
+        }
+        if (nextRole === 'super_admin') {
+          const directorateId =
+            payload.directorate_id !== undefined || scope
+              ? await directorateFor(payload.directorate_id)
+              : (target.directorate_id as string | null);
+          if (directorateId === 'invalid') return fail('That directorate no longer exists.');
+          patch.directorate_id = directorateId;
+        } else {
+          patch.directorate_id = null;
         }
         patch.role = nextRole;
         patch.group_id = nextGroup;

@@ -26,6 +26,15 @@ export interface CalendarGroup {
   sort_order: number;
   /** Set for a sub-group: the department it belongs to. Empty for a department. */
   parent_id?: string | null;
+  /** The directorate (tree) the department belongs to; sub-groups follow their department. */
+  directorate_id?: string | null;
+}
+
+/** A directorate: a separate tree of departments with its own super admin(s). */
+export interface Directorate {
+  id: string;
+  name: string;
+  sort_order: number;
 }
 
 export interface CalendarPerson {
@@ -38,6 +47,8 @@ export interface CalendarPerson {
   role: Role;
   group_id: string | null;
   is_active: boolean;
+  /** For a super admin: the directorate they are limited to (empty = the whole company). */
+  directorate_id?: string | null;
 }
 
 export interface CalendarProfile extends CalendarPerson {
@@ -134,6 +145,7 @@ export interface RegisterInput {
 }
 
 interface CalendarData {
+  directorates: Directorate[];
   groups: CalendarGroup[];
   people: CalendarPerson[];
   events: CalendarEvent[];
@@ -145,6 +157,7 @@ interface CalendarContextValue {
   email: string | null;
   profile: CalendarProfile | null;
   org: OrgSummary | null;
+  directorates: Directorate[];
   groups: CalendarGroup[];
   people: CalendarPerson[];
   events: CalendarEvent[];
@@ -174,9 +187,12 @@ export function isSuperAdmin(profile: CalendarProfile | null): boolean {
   return profile?.role === 'super_admin';
 }
 
-/** A super admin, the team's manager, or the manager of the team's department. */
+/** A super admin over the team's directorate, the team's manager, or the manager of the team's department. */
 export function canManageGroup(profile: CalendarProfile | null, groupId: string, groups: CalendarGroup[] = []): boolean {
-  if (isSuperAdmin(profile)) return true;
+  if (isSuperAdmin(profile)) {
+    if (!profile?.directorate_id) return true;
+    return groups.find((group) => group.id === groupId)?.directorate_id === profile.directorate_id;
+  }
   if (profile?.role !== 'group_admin' || !profile.group_id) return false;
   if (profile.group_id === groupId) return true;
   return groups.find((group) => group.id === groupId)?.parent_id === profile.group_id;
@@ -294,7 +310,8 @@ export function CalendarProvider({ children }: PropsWithChildren) {
     queryKey: userId ? dataKey(userId) : ['calendar-data', 'signed-out'],
     enabled: active,
     queryFn: async () => {
-      const [groups, people, events] = await Promise.all([
+      const [directorates, groups, people, events] = await Promise.all([
+        supabase.from('directorates').select('id,name,sort_order').order('sort_order').order('name'),
         supabase.from('groups').select('*').order('sort_order').order('name'),
         supabase.from('user_profiles').select('*').order('full_name'),
         supabase.from('assignments').select('*').order('date'),
@@ -303,6 +320,8 @@ export function CalendarProvider({ children }: PropsWithChildren) {
       if (people.error) throw friendlyError(people.error);
       if (events.error) throw friendlyError(events.error);
       return {
+        // (a missing directorates table just means one tree)
+        directorates: directorates.error ? [] : ((directorates.data ?? []) as Directorate[]),
         groups: (groups.data ?? []) as CalendarGroup[],
         people: (people.data ?? []) as CalendarPerson[],
         events: (events.data ?? []) as CalendarEvent[],
@@ -463,6 +482,7 @@ export function CalendarProvider({ children }: PropsWithChildren) {
       email: session?.user.email ?? null,
       profile,
       org,
+      directorates: dataQuery.data?.directorates ?? [],
       groups: dataQuery.data?.groups ?? [],
       people: dataQuery.data?.people ?? [],
       events: dataQuery.data?.events ?? [],

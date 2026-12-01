@@ -15,6 +15,7 @@ import {
   type CalendarGroup,
   type CalendarPerson,
   type CalendarProfile,
+  type Directorate,
   type OrgSummary,
 } from '@/lib/calendar-context';
 import {
@@ -41,6 +42,8 @@ export interface DesktopCalendarProps {
   org: OrgSummary | null;
   profile: CalendarProfile | null;
   showAdmin: boolean;
+  /** Directorates (separate trees); departments are listed under their directorate. */
+  directorates: Directorate[];
   groups: CalendarGroup[];
   /** Everyone in the organization, for the member counts and lists in the sidebar. */
   people: CalendarPerson[];
@@ -104,7 +107,7 @@ export function DesktopCalendar(props: DesktopCalendarProps) {
   // The web app opens on the week view.
   const [mode, setMode] = useState<Mode>('week');
   const {
-    org, profile, showAdmin, groups, people, onAssign, canAssign, events, allEvents, groupFilter, setGroupFilter, cursor, setCursor,
+    org, profile, showAdmin, directorates, groups, people, onAssign, canAssign, events, allEvents, groupFilter, setGroupFilter, cursor, setCursor,
     selectedDate, setSelectedDate, reviewQueue, approvalsOn, busy, banner,
     onNewEvent, onOpenEvent, onApprove, onSendBack, onBellOpen, eventColor, groupName, personName,
   } = props;
@@ -115,6 +118,80 @@ export function DesktopCalendar(props: DesktopCalendarProps) {
     const ids = new Set(groups.map((g) => g.id));
     return orderedGroups(groups).filter((g) => !g.parent_id || !ids.has(g.parent_id));
   }, [groups]);
+
+  // Departments grouped by directorate (one plain list when there is a single tree).
+  const dirSections = useMemo(() => {
+    const known = new Set(directorates.map((d) => d.id));
+    const sections = directorates
+      .map((d) => ({ key: d.id, title: d.name, depts: topGroups.filter((g) => g.directorate_id === d.id) }))
+      .filter((sec) => sec.depts.length > 0);
+    const rest = topGroups.filter((g) => !g.directorate_id || !known.has(g.directorate_id));
+    if (rest.length || !sections.length) sections.push({ key: 'none', title: t('Departments'), depts: rest });
+    return sections;
+  }, [directorates, topGroups]);
+  const [hiddenDirs, setHiddenDirs] = useState<string[]>([]);
+  const renderDept = (dept: CalendarGroup) => {
+            const subs = subGroupsOf(groups, dept.id);
+            const deptSelected = groupFilter === dept.id;
+            const open = deptSelected || subs.some((sub) => sub.id === groupFilter);
+            const total = membersOf(people, groups, dept.id, true).length;
+            const deptColor = dept.color || colors.highlight;
+            return (
+              <View key={dept.id} style={[styles.deptBlock, open && { backgroundColor: colors.accent }]}>
+                <Pressable
+                  onPress={() => setGroupFilter(deptSelected ? null : dept.id)}
+                  style={styles.groupRow}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: deptSelected, expanded: open }}
+                  accessibilityLabel={`${dept.name}, ${memberCountLabel(total)}`}
+                >
+                  <View style={[styles.groupDot, { backgroundColor: deptColor }]} />
+                  <Text numberOfLines={1} style={[styles.groupName, { color: colors.foreground }]}>{dept.name}</Text>
+                  <View style={[styles.countPill, { backgroundColor: open ? colors.card : colors.statSurface }]}>
+                    <Text style={[styles.countText, { color: colors.secondaryForeground }]}>{total}</Text>
+                  </View>
+                </Pressable>
+                {open ? (
+                  <View style={styles.subTree}>
+                    {subs.map((sub) => {
+                      const subOpen = groupFilter === sub.id;
+                      const subMembers = membersOf(people, groups, sub.id);
+                      const subColor = sub.color || deptColor;
+                      return (
+                        <View key={sub.id}>
+                          <Pressable
+                            onPress={() => setGroupFilter(subOpen ? dept.id : sub.id)}
+                            style={[styles.groupRow, styles.subRow, subOpen && { backgroundColor: colors.card }]}
+                            accessibilityRole="button"
+                            accessibilityState={{ selected: subOpen, expanded: subOpen }}
+                            accessibilityLabel={`${sub.name}, ${memberCountLabel(subMembers.length)}`}
+                          >
+                            <View style={[styles.subDot, { borderColor: subColor }]} />
+                            <Text numberOfLines={1} style={[styles.subName, { color: colors.foreground }]}>{sub.name}</Text>
+                            <Text style={[styles.countText, { color: colors.mutedForeground }]}>{subMembers.length}</Text>
+                          </Pressable>
+                          {subOpen ? (
+                            <TeamMemberList members={subMembers} groups={groups} color={subColor} colors={colors} compact onAssign={onAssign} canAssign={canAssign} />
+                          ) : null}
+                        </View>
+                      );
+                    })}
+                    {deptSelected ? (
+                      <TeamMemberList
+                        members={membersOf(people, groups, dept.id)}
+                        groups={groups}
+                        color={deptColor}
+                        colors={colors}
+                        compact
+                        onAssign={onAssign}
+                        canAssign={canAssign}
+                      />
+                    ) : null}
+                  </View>
+                ) : null}
+              </View>
+            );
+          };
 
   // "My tasks": only events assigned to me
   const me = profile?.id ?? null;
@@ -359,66 +436,25 @@ export function DesktopCalendar(props: DesktopCalendarProps) {
 
           <MiniMonth colors={colors} cursor={cursor} setCursor={setCursor} selectedDate={selectedDate} byDate={byDate} onPick={pickDay} />
 
-          <Text style={[styles.sideHeading, { color: colors.mutedForeground }]}>{t('Departments').toUpperCase()}</Text>
-          {topGroups.map((dept) => {
-            const subs = subGroupsOf(groups, dept.id);
-            const deptSelected = groupFilter === dept.id;
-            const open = deptSelected || subs.some((sub) => sub.id === groupFilter);
-            const total = membersOf(people, groups, dept.id, true).length;
-            const deptColor = dept.color || colors.highlight;
+          {dirSections.map((section) => {
+            const collapsed = section.key !== 'none' && hiddenDirs.includes(section.key);
             return (
-              <View key={dept.id} style={[styles.deptBlock, open && { backgroundColor: colors.accent }]}>
-                <Pressable
-                  onPress={() => setGroupFilter(deptSelected ? null : dept.id)}
-                  style={styles.groupRow}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: deptSelected, expanded: open }}
-                  accessibilityLabel={`${dept.name}, ${memberCountLabel(total)}`}
-                >
-                  <View style={[styles.groupDot, { backgroundColor: deptColor }]} />
-                  <Text numberOfLines={1} style={[styles.groupName, { color: colors.foreground }]}>{dept.name}</Text>
-                  <View style={[styles.countPill, { backgroundColor: open ? colors.card : colors.statSurface }]}>
-                    <Text style={[styles.countText, { color: colors.secondaryForeground }]}>{total}</Text>
-                  </View>
-                </Pressable>
-                {open ? (
-                  <View style={styles.subTree}>
-                    {subs.map((sub) => {
-                      const subOpen = groupFilter === sub.id;
-                      const subMembers = membersOf(people, groups, sub.id);
-                      const subColor = sub.color || deptColor;
-                      return (
-                        <View key={sub.id}>
-                          <Pressable
-                            onPress={() => setGroupFilter(subOpen ? dept.id : sub.id)}
-                            style={[styles.groupRow, styles.subRow, subOpen && { backgroundColor: colors.card }]}
-                            accessibilityRole="button"
-                            accessibilityState={{ selected: subOpen, expanded: subOpen }}
-                            accessibilityLabel={`${sub.name}, ${memberCountLabel(subMembers.length)}`}
-                          >
-                            <View style={[styles.subDot, { borderColor: subColor }]} />
-                            <Text numberOfLines={1} style={[styles.subName, { color: colors.foreground }]}>{sub.name}</Text>
-                            <Text style={[styles.countText, { color: colors.mutedForeground }]}>{subMembers.length}</Text>
-                          </Pressable>
-                          {subOpen ? (
-                            <TeamMemberList members={subMembers} groups={groups} color={subColor} colors={colors} compact onAssign={onAssign} canAssign={canAssign} />
-                          ) : null}
-                        </View>
-                      );
-                    })}
-                    {deptSelected ? (
-                      <TeamMemberList
-                        members={membersOf(people, groups, dept.id)}
-                        groups={groups}
-                        color={deptColor}
-                        colors={colors}
-                        compact
-                        onAssign={onAssign}
-                        canAssign={canAssign}
-                      />
-                    ) : null}
-                  </View>
-                ) : null}
+              <View key={section.key} style={styles.dirSection}>
+                {section.key === 'none' ? (
+                  <Text style={[styles.sideHeading, { color: colors.mutedForeground }]}>{section.title.toUpperCase()}</Text>
+                ) : (
+                  <Pressable
+                    testID={`dir-${section.title}`}
+                    onPress={() => setHiddenDirs((list) => (list.includes(section.key) ? list.filter((k) => k !== section.key) : [...list, section.key]))}
+                    style={styles.dirHead}
+                    accessibilityRole="button"
+                    accessibilityState={{ expanded: !collapsed }}
+                  >
+                    <Text numberOfLines={2} style={[styles.sideHeading, styles.dirTitle, { color: colors.mutedForeground }]}>{section.title.toUpperCase()}</Text>
+                    <Feather name={collapsed ? 'chevron-down' : 'chevron-up'} size={14} color={colors.mutedForeground} />
+                  </Pressable>
+                )}
+                {collapsed ? null : section.depts.map(renderDept)}
               </View>
             );
           })}
@@ -918,6 +954,9 @@ const styles = StyleSheet.create({
   miniDayText: { fontSize: 11, fontFamily: 'Inter_500Medium' },
   miniDot: { width: 4, height: 4, borderRadius: 2, marginTop: 1 },
   sideHeading: { fontSize: 11, fontFamily: 'Inter_700Bold', letterSpacing: 1.2, marginBottom: 6, marginStart: 4 },
+  dirSection: { gap: 2 },
+  dirHead: { flexDirection: 'row', alignItems: 'flex-start', gap: 6, paddingEnd: 8, marginTop: 4 },
+  dirTitle: { flex: 1 },
   deptBlock: { borderRadius: 12 },
   groupRow: { minHeight: 40, borderRadius: 12, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', gap: 10 },
   groupDot: { width: 10, height: 10, borderRadius: 3 },

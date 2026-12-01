@@ -553,5 +553,10 @@ export const ar: Record<string, string> = {
   "Choose departments or sub-groups from this organization.": "اختر أقسامًا أو مجموعات من هذه المؤسسة.",
   "Others": "أخرى",
   "Choose one or more teams": "اختر فريقًا أو أكثر",
-  "Type the team name": "اكتب اسم الفريق"
+  "Type the team name": "اكتب اسم الفريق",
+  "Directorate": "الإدارة",
+  "Super admin of": "مشرف عام على",
+  "The whole company": "الشركة بالكامل",
+  "Can manage {name}: its departments, events and people.": "يدير {name}: أقسامها وأحداثها وأفرادها.",
+  "Other departments": "أقسام أخرى"
 };

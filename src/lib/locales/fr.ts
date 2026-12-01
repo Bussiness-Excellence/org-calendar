@@ -511,5 +511,10 @@ export const fr: Record<string, string> = {
   "Choose departments or sub-groups from this organization.": "Choisissez des départements ou sous-groupes de cette organisation.",
   "Others": "Autres",
   "Choose one or more teams": "Choisissez une ou plusieurs équipes",
-  "Type the team name": "Saisissez le nom de l'équipe"
+  "Type the team name": "Saisissez le nom de l'équipe",
+  "Directorate": "Direction",
+  "Super admin of": "Super admin de",
+  "The whole company": "Toute l'entreprise",
+  "Can manage {name}: its departments, events and people.": "Gère {name} : ses départements, événements et personnes.",
+  "Other departments": "Autres départements"
 };
