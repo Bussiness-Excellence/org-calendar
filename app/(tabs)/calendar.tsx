@@ -39,7 +39,7 @@ import {
   audienceGroupsOf,
   eventName,
 } from '@/lib/calendar-context';
-import { splitTeams, useOrgTeams } from '@/lib/teams';
+import { splitTeams, useOrgTeams, type OrgTeam } from '@/lib/teams';
 import { dateTitle, displayTime, localDateString, monthTitle, monthWeeks, parseLocalDate, shortDateTitle, shortStampLabel, stampLabel, weekdayLabels } from '@/lib/calendar-date';
 import { eventPalette } from '@/constants/colors';
 import { arrowForward, backIcon, dateLocale, forwardIcon, t, tn } from '@/lib/i18n';
@@ -352,9 +352,9 @@ export default function CalendarScreen() {
     return [...seen.values()].sort((a, b) => a.localeCompare(b));
   }, [events]);
   // The organization's team list; until one is set up, the teams already used on events.
-  const teamSuggestions = orgTeams.length
+  const teamSuggestions: OrgTeam[] = orgTeams.length
     ? orgTeams
-    : [...new Set(usedTeams.flatMap((team) => splitTeams(team)))];
+    : [...new Set(usedTeams.flatMap((team) => splitTeams(team)))].map((name) => ({ name, group_id: null }));
   const eventColor = (event: CalendarEvent) => event.color || groupColor(event.group_id);
   const groupColor = (id: string) =>
     groups.find((group) => group.id === id)?.color || eventPalette[0];
@@ -1414,7 +1414,7 @@ function EventForm({
   /** Every department and sub-group: any of them can be chosen for "Specific departments or sub-groups". */
   shareGroups: CalendarGroup[];
   people: CalendarPerson[];
-  teamSuggestions: string[];
+  teamSuggestions: OrgTeam[];
   colors: ReturnType<typeof useColors>;
   testIDPrefix: string;
 }) {
@@ -1480,6 +1480,8 @@ function EventForm({
         value={draft.team}
         onChange={(value) => setField('team', value)}
         options={teamSuggestions}
+        groups={shareGroups}
+        eventGroupId={draft.group_id}
         colors={colors}
         testIDPrefix={testIDPrefix}
       />
@@ -1852,16 +1854,37 @@ function AssigneePicker({
 function TeamPicker({
   value,
   onChange,
-  options,
+  options: teams,
+  groups,
+  eventGroupId,
   colors,
   testIDPrefix,
 }: {
   value: string;
   onChange: (value: string) => void;
-  options: string[];
+  options: OrgTeam[];
+  groups: CalendarGroup[];
+  /** The event's department: its own teams are listed first. */
+  eventGroupId: string;
   colors: ReturnType<typeof useColors>;
   testIDPrefix: string;
 }) {
+  // Teams grouped by their department (Falcons: Falcon 1, Falcon 2); the event's department first.
+  const ownDept = departmentOf(groups, eventGroupId)?.id;
+  const sections = useMemo(() => {
+    const list: { key: string; title: string; names: string[] }[] = [];
+    for (const team of teams) {
+      const key = team.group_id ?? '';
+      let sec = list.find((x) => x.key === key);
+      if (!sec) {
+        sec = { key, title: key ? findGroup(groups, key)?.name ?? '' : '', names: [] };
+        list.push(sec);
+      }
+      sec.names.push(team.name);
+    }
+    return list.sort((a, b) => Number(b.key === ownDept && !!ownDept) - Number(a.key === ownDept && !!ownDept));
+  }, [teams, groups, ownDept]);
+  const options = sections.flatMap((sec) => sec.names);
   const parts = splitTeams(value);
   const known = new Map(options.map((name) => [name.toLowerCase(), name]));
   const chosen = options.filter((name) => parts.some((part) => part.toLowerCase() === name.toLowerCase()));
@@ -1883,12 +1906,18 @@ function TeamPicker({
   };
   const summary = parts.length ? parts.join(', ') : '';
 
-  const row = (key: string, label: string, selected: boolean, onPress: () => void) => (
+  const row = (key: string, label: string, selected: boolean, onPress: () => void, heading = false, indent = false) => (
     <Pressable
       key={key}
       testID={`${testIDPrefix}-team-option-${key}`}
       onPress={onPress}
-      style={({ pressed }) => [styles.teamRow, { borderTopColor: colors.border }, pressed && { opacity: 0.7 }]}
+      style={({ pressed }) => [
+        styles.teamRow,
+        { borderTopColor: colors.border },
+        heading && { backgroundColor: colors.background },
+        indent && { paddingStart: 40 },
+        pressed && { opacity: 0.7 },
+      ]}
       accessibilityRole="checkbox"
       accessibilityState={{ checked: selected }}
     >
@@ -1900,7 +1929,9 @@ function TeamPicker({
       >
         {selected ? <Feather name="check" size={12} color={colors.primaryForeground} /> : null}
       </View>
-      <Text style={[styles.teamRowText, { color: colors.foreground }]}>{label}</Text>
+      <Text style={[styles.teamRowText, heading && styles.teamHeadText, { color: colors.foreground }]}>
+        {heading ? t('{name} (all teams)', { name: label }) : label}
+      </Text>
     </Pressable>
   );
 
@@ -1926,7 +1957,25 @@ function TeamPicker({
       </Pressable>
       {open ? (
         <View style={[styles.teamList, { backgroundColor: colors.card, borderColor: colors.border }]}>
-          {options.map((name, index) => row(String(index + 1), name, chosen.includes(name), () => toggle(name)))}
+          {sections.map((sec) => {
+            const all = sec.names.every((name) => chosen.includes(name));
+            return (
+              <View key={sec.key || 'teams'}>
+                {sec.title && sec.names.length > 1
+                  ? row(
+                      `dept-${sec.title}`,
+                      sec.title,
+                      all,
+                      () => compose(all ? chosen.filter((x) => !sec.names.includes(x)) : [...new Set([...chosen, ...sec.names])], othersActive, otherText),
+                      true,
+                    )
+                  : null}
+                {sec.names.map((name) =>
+                  row(String(options.indexOf(name) + 1), name, chosen.includes(name), () => toggle(name), false, !!sec.title && sec.names.length > 1),
+                )}
+              </View>
+            );
+          })}
           {row('others', t('Others'), othersActive, toggleOthers)}
           {othersActive ? (
             <TextInput
@@ -2200,6 +2249,7 @@ const styles = StyleSheet.create({
   teamRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 11, borderTopWidth: StyleSheet.hairlineWidth },
   teamCheck: { width: 20, height: 20, borderRadius: 6, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
   teamRowText: { flex: 1, fontSize: 14, fontFamily: 'Inter_500Medium' },
+  teamHeadText: { fontFamily: 'Inter_700Bold' },
   teamOther: { marginHorizontal: 12, marginBottom: 10 },
   teamDone: { alignItems: 'center', paddingVertical: 11, borderTopWidth: StyleSheet.hairlineWidth },
   teamDoneText: { fontSize: 14, fontFamily: 'Inter_700Bold' },

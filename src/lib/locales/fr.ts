@@ -516,5 +516,6 @@ export const fr: Record<string, string> = {
   "Super admin of": "Super admin de",
   "The whole company": "Toute l'entreprise",
   "Can manage {name}: its departments, events and people.": "Gère {name} : ses départements, événements et personnes.",
-  "Other departments": "Autres départements"
+  "Other departments": "Autres départements",
+  "{name} (all teams)": "{name} (toutes les équipes)"
 };

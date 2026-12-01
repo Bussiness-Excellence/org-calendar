@@ -7,20 +7,26 @@ import { useQuery } from '@tanstack/react-query';
 import { useCalendar } from './calendar-context';
 import { supabase } from './supabase';
 
-export function useOrgTeams(): string[] {
+export interface OrgTeam {
+  name: string;
+  /** The department the team belongs to (e.g. Falcon 1 and Falcon 2 -> Falcons). */
+  group_id: string | null;
+}
+
+export function useOrgTeams(): OrgTeam[] {
   const { userId, profile } = useCalendar();
-  const query = useQuery<string[]>({
-    queryKey: ['org-teams', profile?.org_id ?? 'none'],
+  const query = useQuery<OrgTeam[]>({
+    queryKey: ['org-teams', 2, profile?.org_id ?? 'none'],
     enabled: !!userId && !!profile?.is_active,
     queryFn: async () => {
       const { data, error } = await supabase
         .from('org_teams')
-        .select('name')
+        .select('*')
         .eq('is_active', true)
         .order('sort_order', { ascending: true })
         .order('name', { ascending: true });
       if (error) return [];
-      return (data ?? []).map((row: { name: string }) => row.name);
+      return (data ?? []).map((row: { name: string; group_id?: string | null }) => ({ name: row.name, group_id: row.group_id ?? null }));
     },
     staleTime: 5 * 60_000,
   });

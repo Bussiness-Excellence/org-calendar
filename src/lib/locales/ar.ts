@@ -558,5 +558,6 @@ export const ar: Record<string, string> = {
   "Super admin of": "مشرف عام على",
   "The whole company": "الشركة بالكامل",
   "Can manage {name}: its departments, events and people.": "يدير {name}: أقسامها وأحداثها وأفرادها.",
-  "Other departments": "أقسام أخرى"
+  "Other departments": "أقسام أخرى",
+  "{name} (all teams)": "{name} (كل الفرق)"
 };
