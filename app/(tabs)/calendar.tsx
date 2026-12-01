@@ -37,6 +37,7 @@ import {
   type EventDraft,
   assigneesOf,
   audienceGroupsOf,
+  eventName,
 } from '@/lib/calendar-context';
 import { dateTitle, displayTime, localDateString, monthTitle, monthWeeks, parseLocalDate, shortDateTitle, shortStampLabel, stampLabel, weekdayLabels } from '@/lib/calendar-date';
 import { eventPalette } from '@/constants/colors';
@@ -208,7 +209,7 @@ export default function CalendarScreen() {
       assignees: assigneesOf(event),
       location: event.location ?? '',
       team: event.team ?? '',
-      topic: event.topic ?? '',
+      topic: eventName(event),
     });
     setEditMode(false);
     setFormError('');
@@ -221,12 +222,9 @@ export default function CalendarScreen() {
   };
 
   const submitEvent = async () => {
-    const title = draft.title.trim();
+    // The topic is the event's name now (stored as the title too, for older apps).
+    const title = draft.topic.trim();
     if (!title) {
-      setFormError(t('Give the event a name.'));
-      return;
-    }
-    if (!draft.topic.trim()) {
       setFormError(t('Add the topic.'));
       return;
     }
@@ -587,7 +585,7 @@ export default function CalendarScreen() {
                       numberOfLines={1}
                       style={[styles.eventTitle, { color: colors.foreground }]}
                     >
-                      {event.title}
+                      {eventName(event)}
                     </Text>
                     <Text style={[styles.eventMeta, { color: colors.mutedForeground }]}>
                       {shortDateTitle(event.date)} · {groupName(event.group_id)}
@@ -991,7 +989,7 @@ export default function CalendarScreen() {
                         : assignFor && draft.assignees.includes(assignFor.id)
                           ? t('Assign a task to {name}', { name: assignFor.full_name })
                           : t('New event')
-                      : targetEvent?.title}
+                      : targetEvent ? eventName(targetEvent) : ''}
                   </Text>
                   {!editMode && targetEvent ? (
                     <Text style={[styles.sheetSubtitle, { color: colors.mutedForeground }]}>
@@ -1300,7 +1298,7 @@ function EventCard({
         },
       ]}
       accessibilityRole="button"
-      accessibilityLabel={`${event.title}, ${displayTime(event.time_start)}, ${groupName}`}
+      accessibilityLabel={`${eventName(event)}, ${displayTime(event.time_start)}, ${groupName}`}
     >
       <View
         style={[
@@ -1311,7 +1309,7 @@ function EventCard({
       <View style={styles.eventInfo}>
         <View style={styles.eventNameLine}>
           <Text numberOfLines={1} style={[styles.eventTitle, { color: colors.foreground }]}>
-            {event.title}
+            {eventName(event)}
           </Text>
           {event.status === 'pending' ? (
             <StatusPill label={t('Waiting')} kind="warning" />
@@ -1323,9 +1321,11 @@ function EventCard({
           {displayTime(event.time_start)}
           {event.time_end ? ` – ${displayTime(event.time_end)}` : ''} · {groupName}
         </Text>
-        {event.topic || event.team || event.location ? (
+        {event.team || event.location ? (
           <Text numberOfLines={2} style={[styles.eventMeta, { color: colors.secondaryForeground }]}>
-            {[event.topic, event.team, event.location].filter(Boolean).join(' · ')}
+            {event.team ?? ''}
+            {event.team && event.location ? ' · ' : ''}
+            {event.location ? <Text style={styles.eventPlace}>{event.location}</Text> : null}
           </Text>
         ) : null}
         <Text numberOfLines={2} style={[styles.eventMeta, { color: colors.mutedForeground }]}>
@@ -1450,7 +1450,7 @@ function EventForm({
     setField('shared_group_ids', ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]);
   const requiredInput = (key: 'topic' | 'team' | 'location', label: string, placeholder: string) => (
     <>
-      <Text style={[styles.fieldLabel, styles.fieldGap, { color: colors.secondaryForeground }]}>
+      <Text style={[styles.fieldLabel, key !== 'topic' && styles.fieldGap, { color: colors.secondaryForeground }]}>
         {label} <Text style={{ color: colors.destructive }}>*</Text>
       </Text>
       <TextInput
@@ -1471,17 +1471,6 @@ function EventForm({
     .slice(0, 8);
   return (
     <View>
-      <Text style={[styles.fieldLabel, { color: colors.secondaryForeground }]}>{t('Event name')}</Text>
-      <TextInput
-        testID={`${testIDPrefix}-title`}
-        value={draft.title}
-        onChangeText={(value) => setField('title', value)}
-        placeholder={t('Name this event')}
-        placeholderTextColor={colors.mutedForeground}
-        autoCapitalize="sentences"
-        style={[styles.fieldInput, { color: colors.foreground, backgroundColor: colors.card, borderColor: colors.border }]}
-      />
-
       {requiredInput('topic', t('Topic'), t('e.g. Cycle planning, product training'))}
       {requiredInput('team', t('Team'), t('e.g. Eagles 1, Falcons'))}
       {teamMatches.length ? (
@@ -1931,9 +1920,8 @@ function EventDetails({
         />
       </View>
       <InfoRow icon="clock" label={t('When')} value={`${dateTitle(event.date)} · ${displayTime(event.time_start)}${event.time_end ? ` – ${displayTime(event.time_end)}` : ''}`} />
-      {event.topic ? <InfoRow icon="bookmark" label={t('Topic')} value={event.topic} /> : null}
       {event.team ? <InfoRow icon="flag" label={t('Team')} value={event.team} /> : null}
-      {event.location ? <InfoRow icon="map-pin" label={t('Location')} value={event.location} /> : null}
+      {event.location ? <InfoRow icon="map-pin" label={t('Location')} value={event.location} strong /> : null}
       <InfoRow icon="users" label={t('Department')} value={groupName} detailColor={groupColor} />
       <InfoRow icon="user" label={t('Assigned to')} value={assignedName} multiline />
       <InfoRow icon="eye" label={t('Visibility')} value={audience} />
@@ -1963,12 +1951,14 @@ function InfoRow({
   value,
   detailColor,
   multiline = false,
+  strong = false,
 }: {
   icon: React.ComponentProps<typeof Feather>['name'];
   label: string;
   value: string;
   detailColor?: string;
   multiline?: boolean;
+  strong?: boolean;
 }) {
   const colors = useColors();
   return (
@@ -1981,6 +1971,7 @@ function InfoRow({
             styles.detailValue,
             { color: colors.foreground },
             multiline && styles.multilineValue,
+            strong && styles.strongValue,
           ]}
         >
           {value}
@@ -2090,6 +2081,8 @@ const styles = StyleSheet.create({
   sheetHeader: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, marginBottom: 18 },
   sheetTitle: { fontSize: 20, fontFamily: 'Inter_700Bold', letterSpacing: -0.4 },
   sheetSubtitle: { fontSize: 12, marginTop: 4, lineHeight: 18 },
+  eventPlace: { fontFamily: 'Inter_700Bold' },
+  strongValue: { fontFamily: 'Inter_700Bold' },
   closeButton: { padding: 3 },
   formError: { borderRadius: 9, padding: 10, marginBottom: 13 },
   formErrorText: { fontSize: 12, lineHeight: 17 },

@@ -9,6 +9,7 @@ import { chipColors } from '@/constants/colors';
 import { useColors } from '@/hooks/useColors';
 import {
   assigneesOf,
+  eventName,
   initialsFor,
   type CalendarEvent,
   type CalendarGroup,
@@ -462,15 +463,15 @@ export function DesktopCalendar(props: DesktopCalendarProps) {
               {reviewQueue.map((e) => (
                 <View key={e.id} style={[styles.reviewCard, { borderColor: colors.border, backgroundColor: colors.secondary }]}>
                   <Pressable onPress={() => onOpenEvent(e)} accessibilityRole="button">
-                    <Text style={[styles.reviewTitle, { color: colors.foreground }]}>{e.title}</Text>
+                    <Text style={[styles.reviewTitle, { color: colors.foreground }]}>{eventName(e)}</Text>
                     <Text style={[styles.reviewMeta, { color: colors.mutedForeground }]}>{personName(e)} · {shortDateTitle(e.date)}</Text>
                   </Pressable>
                   <View style={styles.reviewActions}>
-                    <Pressable disabled={busy} onPress={() => onApprove(e)} style={[styles.approve, { backgroundColor: colors.primary }]} accessibilityRole="button" accessibilityLabel={t('Approve {title}', { title: e.title })}>
+                    <Pressable disabled={busy} onPress={() => onApprove(e)} style={[styles.approve, { backgroundColor: colors.primary }]} accessibilityRole="button" accessibilityLabel={t('Approve {title}', { title: eventName(e) })}>
                       <Text style={[styles.approveText, { color: colors.primaryForeground }]}>{t('Approve')}</Text>
                     </Pressable>
                     {approvalsOn ? (
-                      <Pressable onPress={() => onSendBack(e)} style={[styles.sendBack, { borderColor: colors.border, backgroundColor: colors.card }]} accessibilityRole="button" accessibilityLabel={t('Send back {title}', { title: e.title })}>
+                      <Pressable onPress={() => onSendBack(e)} style={[styles.sendBack, { borderColor: colors.border, backgroundColor: colors.card }]} accessibilityRole="button" accessibilityLabel={t('Send back {title}', { title: eventName(e) })}>
                         <Text style={[styles.sendBackText, { color: colors.foreground }]}>{t('Send back')}</Text>
                       </Pressable>
                     ) : null}
@@ -583,7 +584,7 @@ export function DesktopCalendar(props: DesktopCalendarProps) {
                       <Pressable onPress={() => onOpenEvent(e)} style={({ pressed }) => [styles.listRow, pressed && { backgroundColor: colors.accent }]} accessibilityRole="button">
                         <View style={[styles.listBar, { backgroundColor: chip.bar }]} />
                         <Text style={[styles.listTime, { color: colors.secondaryForeground }]}>{e.time_start ? displayTime(e.time_start) : t('All day')}</Text>
-                        <Text numberOfLines={1} style={[styles.listTitle, { color: colors.foreground }]}>{e.title}</Text>
+                        <Text numberOfLines={1} style={[styles.listTitle, { color: colors.foreground }]}>{eventName(e)}</Text>
                         <Text numberOfLines={1} style={[styles.listMeta, { color: colors.mutedForeground }]}>
                           {groupName(e.group_id)} · {personName(e)}
                           {e.created_at ? ` · ${t('Added {when}', { when: shortStampLabel(e.created_at) })}` : ''}
@@ -748,7 +749,7 @@ function SearchBox({
             <Pressable key={e.id} testID={`search-event-${e.id}`} onPress={() => { onOpenEvent(e); done(); }} style={({ pressed }) => [styles.resultRow, pressed && { backgroundColor: colors.accent }]} accessibilityRole="button">
               <View style={[styles.resultBar, { backgroundColor: eventColor(e) }]} />
               <View style={{ flex: 1, minWidth: 0 }}>
-                <Text numberOfLines={1} style={[styles.resultTitle, { color: colors.foreground }]}>{e.title}</Text>
+                <Text numberOfLines={1} style={[styles.resultTitle, { color: colors.foreground }]}>{eventName(e)}</Text>
                 <Text numberOfLines={1} style={[styles.resultMeta, { color: colors.mutedForeground }]}>
                   {shortDateTitle(e.date)}{e.time_start ? ` · ${displayTime(e.time_start)}` : ''} · {groupName(e.group_id)}
                 </Text>
@@ -822,22 +823,18 @@ function EventChip({
         pressed && { opacity: 0.8 },
       ]}
       accessibilityRole="button"
-      accessibilityLabel={`${event.title}${waiting ? `, ${t('Pending')}` : ''}`}
+      accessibilityLabel={`${eventName(event)}${waiting ? `, ${t('Pending')}` : ''}`}
     >
       {tall ? (
         <View style={styles.richChip}>
           <View style={styles.richHead}>
             {waiting ? <Feather name="clock" size={10} color={colors.mutedForeground} /> : null}
-            <Text style={[styles.richDept, { color: chip.text }]}>{(department ?? '').toUpperCase()}</Text>
-          </View>
-          <Text style={[styles.richTitle, { color: colors.foreground }]}>{event.title}</Text>
-          {time ? <Text style={[styles.richTime, { color: chip.text }]}>{time}{event.time_end ? ` – ${displayTime(event.time_end)}` : ''}</Text> : null}
-          {event.topic ? (
-            <View style={styles.richLine}>
-              <Feather name="bookmark" size={11} color={colors.mutedForeground} />
-              <Text style={[styles.richInfo, { color: colors.secondaryForeground }]}>{event.topic}</Text>
+            <View style={[styles.richBadge, { backgroundColor: chip.badge }]}>
+              <Text style={styles.richDept}>{(department ?? '').toUpperCase()}</Text>
             </View>
-          ) : null}
+          </View>
+          <Text style={[styles.richTitle, { color: colors.foreground }]}>{eventName(event)}</Text>
+          {time ? <Text style={[styles.richTime, { color: chip.text }]}>{time}{event.time_end ? ` – ${displayTime(event.time_end)}` : ''}</Text> : null}
           {event.team ? (
             <View style={styles.richLine}>
               <Feather name="flag" size={11} color={colors.mutedForeground} />
@@ -846,8 +843,8 @@ function EventChip({
           ) : null}
           {event.location ? (
             <View style={styles.richLine}>
-              <Feather name="map-pin" size={11} color={colors.mutedForeground} />
-              <Text style={[styles.richInfo, { color: colors.secondaryForeground }]}>{event.location}</Text>
+              <Feather name="map-pin" size={11} color={colors.foreground} />
+              <Text style={[styles.richInfo, styles.richPlace, { color: colors.foreground }]}>{event.location}</Text>
             </View>
           ) : null}
           {subtitle ? (
@@ -863,7 +860,7 @@ function EventChip({
       ) : (
         <View style={styles.blockLine}>
           {waiting ? <Feather name="clock" size={10} color={colors.mutedForeground} /> : null}
-          <Text numberOfLines={1} style={[styles.blockText, { color: waiting ? colors.foreground : chip.text }]}>{event.title}</Text>
+          <Text numberOfLines={1} style={[styles.blockText, { color: waiting ? colors.foreground : chip.text }]}>{eventName(event)}</Text>
         </View>
       )}
     </Pressable>
@@ -954,7 +951,9 @@ const styles = StyleSheet.create({
   blockSub: { fontSize: 11, marginTop: 2 },
   richChip: { gap: 3 },
   richHead: { flexDirection: 'row', alignItems: 'flex-start', gap: 5 },
-  richDept: { flex: 1, minWidth: 0, fontSize: 9.5, fontFamily: 'Inter_700Bold', letterSpacing: 0.6 },
+  richBadge: { flexShrink: 1, minWidth: 0, borderRadius: 5, paddingHorizontal: 6, paddingVertical: 2 },
+  richDept: { color: '#FFFFFF', fontSize: 9.5, fontFamily: 'Inter_700Bold', letterSpacing: 0.6 },
+  richPlace: { fontFamily: 'Inter_700Bold' },
   richTime: { fontSize: 10.5, fontFamily: 'Inter_700Bold' },
   richTitle: { fontSize: 13, fontFamily: 'Inter_700Bold', lineHeight: 17, writingDirection: 'auto' },
   richPerson: { flex: 1, minWidth: 0, fontSize: 11.5, fontFamily: 'Inter_500Medium' },

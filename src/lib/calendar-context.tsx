@@ -104,6 +104,11 @@ export interface EventDraft {
 }
 
 /** Everyone an event is assigned to (older events only have assigned_to). */
+/** What an event is called: its topic (the name field was folded into it), else its old title. */
+export function eventName(event: Pick<CalendarEvent, 'topic' | 'title'>): string {
+  return event.topic?.trim() || event.title;
+}
+
 export function assigneesOf(event: Pick<CalendarEvent, 'assignees' | 'assigned_to'>): string[] {
   if (event.assignees && event.assignees.length) return event.assignees;
   return event.assigned_to ? [event.assigned_to] : [];

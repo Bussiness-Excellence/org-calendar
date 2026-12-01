@@ -120,9 +120,9 @@ export const eventPalette = [
 ];
 
 /** A tinted chip for a color: soft background, readable text (light or dark theme). */
-export function chipColors(color: string, scheme: 'light' | 'dark' | string): { background: string; text: string; bar: string } {
+export function chipColors(color: string, scheme: 'light' | 'dark' | string): { background: string; text: string; bar: string; badge: string } {
   const m = /^#?([0-9a-f]{6})$/i.exec(color || '');
-  if (!m) return { background: 'transparent', text: color, bar: color };
+  if (!m) return { background: 'transparent', text: color, bar: color, badge: color };
   const n = parseInt(m[1], 16);
   const rgb = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
   const mix = (to: number, amount: number) => rgb.map((c) => Math.round(c + (to - c) * amount));
@@ -132,5 +132,7 @@ export function chipColors(color: string, scheme: 'light' | 'dark' | string): { 
     background: `rgba(${rgb.join(', ')}, ${dark ? 0.2 : 0.12})`,
     text: hex(dark ? mix(255, 0.5) : mix(0, 0.45)),
     bar: color,
+    /** the department colour in a deeper, darker shade (for white text) */
+    badge: hex(mix(0, dark ? 0.2 : 0.4)),
   };
 }
