@@ -35,6 +35,8 @@ import {
   type CalendarGroup,
   type CalendarPerson,
   type EventDraft,
+  assigneesOf,
+  audienceGroupsOf,
 } from '@/lib/calendar-context';
 import { dateTitle, displayTime, localDateString, monthTitle, monthWeeks, parseLocalDate, shortDateTitle, shortStampLabel, stampLabel, weekdayLabels } from '@/lib/calendar-date';
 import { eventPalette } from '@/constants/colors';
@@ -48,11 +50,14 @@ const emptyDraft = (date: string, groupId: string, color: string): EventDraft =>
   notes: '',
   group_id: groupId,
   visibility: 'private',
-  shared_group_id: '',
+  shared_group_ids: [],
   color,
   time_start: '',
   time_end: '',
-  assigned_to: '',
+  assignees: [],
+  location: '',
+  team: '',
+  topic: '',
 });
 
 export default function CalendarScreen() {
@@ -176,7 +181,7 @@ export default function CalendarScreen() {
     setAssignFor(assignee ?? null);
     setDraft({
       ...emptyDraft(selectedDate, groupId, groupColor(groupId)),
-      assigned_to: assignee?.id ?? '',
+      assignees: assignee ? [assignee.id] : [],
     });
     setEditMode(true);
     setFormError('');
@@ -192,11 +197,18 @@ export default function CalendarScreen() {
       notes: event.notes ?? '',
       group_id: event.group_id,
       visibility: event.visibility ?? 'private',
-      shared_group_id: event.shared_group_id ?? '',
+      shared_group_ids: event.shared_group_ids?.length
+        ? event.shared_group_ids
+        : event.shared_group_id
+          ? [event.shared_group_id]
+          : [],
       color: event.color ?? groupColor(event.group_id),
       time_start: event.time_start?.slice(0, 5) ?? '',
       time_end: event.time_end?.slice(0, 5) ?? '',
-      assigned_to: event.assigned_to ?? '',
+      assignees: assigneesOf(event),
+      location: event.location ?? '',
+      team: event.team ?? '',
+      topic: event.topic ?? '',
     });
     setEditMode(false);
     setFormError('');
@@ -214,8 +226,24 @@ export default function CalendarScreen() {
       setFormError(t('Give the event a name.'));
       return;
     }
+    if (!draft.topic.trim()) {
+      setFormError(t('Add the topic.'));
+      return;
+    }
+    if (!draft.team.trim()) {
+      setFormError(t('Add the team.'));
+      return;
+    }
+    if (!draft.location.trim()) {
+      setFormError(t('Add the location.'));
+      return;
+    }
     if (!draft.group_id) {
       setFormError(t('Choose a department or sub-group for this event.'));
+      return;
+    }
+    if (draft.visibility === 'group' && draft.share_specific && draft.shared_group_ids.length === 0) {
+      setFormError(t('Choose at least one department or sub-group to share with.'));
       return;
     }
     if (!parseLocalDate(draft.date)) {
@@ -313,6 +341,15 @@ export default function CalendarScreen() {
     }
   };
 
+  // Teams already used on events, for suggestions in the form
+  const teamSuggestions = useMemo(() => {
+    const seen = new Map<string, string>();
+    for (const event of events) {
+      const team = event.team?.trim();
+      if (team && !seen.has(team.toLowerCase())) seen.set(team.toLowerCase(), team);
+    }
+    return [...seen.values()].sort((a, b) => a.localeCompare(b));
+  }, [events]);
   const eventColor = (event: CalendarEvent) => event.color || groupColor(event.group_id);
   const groupColor = (id: string) =>
     groups.find((group) => group.id === id)?.color || eventPalette[0];
@@ -320,14 +357,20 @@ export default function CalendarScreen() {
   const audienceLabel = (event: CalendarEvent) => {
     if (event.visibility === 'company') return t('Everyone');
     if (event.visibility !== 'group') return t('Only me');
-    const target = event.shared_group_id || event.group_id;
+    const targets = audienceGroupsOf(event);
+    if (targets.length > 1) return targets.map((id) => groupName(id)).join(', ');
+    const target = targets[0];
     const kind = findGroup(groups, target)?.parent_id ? t('Sub-group') : t('Department');
     return `${kind}: ${groupName(target)}`;
   };
-  const personName = (event: CalendarEvent) =>
-    people.find((person) => person.id === event.assigned_to)?.full_name ||
-    people.find((person) => person.id === event.created_by)?.full_name ||
-    t('Unassigned');
+  /** Who the event is for: its assignees (all of them), else whoever added it. */
+  const personName = (event: CalendarEvent) => {
+    const names = assigneesOf(event)
+      .map((id) => people.find((person) => person.id === id)?.full_name)
+      .filter((name): name is string => !!name);
+    if (names.length) return names.join(', ');
+    return people.find((person) => person.id === event.created_by)?.full_name || t('Unassigned');
+  };
   const creatorName = (event: CalendarEvent) =>
     people.find((person) => person.id === event.created_by)?.full_name || t('Someone');
   const canReview = (event: CalendarEvent) =>
@@ -945,7 +988,7 @@ export default function CalendarScreen() {
                     {editMode
                       ? targetEvent
                         ? t('Edit event')
-                        : assignFor && draft.assigned_to === assignFor.id
+                        : assignFor && draft.assignees.includes(assignFor.id)
                           ? t('Assign a task to {name}', { name: assignFor.full_name })
                           : t('New event')
                       : targetEvent?.title}
@@ -981,9 +1024,11 @@ export default function CalendarScreen() {
                   people={people.filter(
                     (person) =>
                       person.is_active &&
-                      (inTree(groups, person.group_id, departmentOf(groups, draft.group_id)?.id ?? draft.group_id) ||
+                      (profile?.role === 'super_admin' ||
+                        inTree(groups, person.group_id, departmentOf(groups, draft.group_id)?.id ?? draft.group_id) ||
                         person.role === 'super_admin'),
                   )}
+                  teamSuggestions={teamSuggestions}
                   colors={colors}
                   testIDPrefix="event-form"
                 />
@@ -1278,7 +1323,12 @@ function EventCard({
           {displayTime(event.time_start)}
           {event.time_end ? ` – ${displayTime(event.time_end)}` : ''} · {groupName}
         </Text>
-        <Text numberOfLines={1} style={[styles.eventMeta, { color: colors.mutedForeground }]}>
+        {event.topic || event.team || event.location ? (
+          <Text numberOfLines={2} style={[styles.eventMeta, { color: colors.secondaryForeground }]}>
+            {[event.topic, event.team, event.location].filter(Boolean).join(' · ')}
+          </Text>
+        ) : null}
+        <Text numberOfLines={2} style={[styles.eventMeta, { color: colors.mutedForeground }]}>
           {assignedName}
         </Text>
         {event.created_at ? (
@@ -1346,56 +1396,79 @@ function EventForm({
   groups,
   shareGroups,
   people,
+  teamSuggestions,
   colors,
   testIDPrefix,
 }: {
   draft: EventDraft;
   setField: <K extends keyof EventDraft>(key: K, value: EventDraft[K]) => void;
   groups: CalendarGroup[];
-  /** Every department and sub-group: any of them can be chosen for "Specific department or sub-group". */
+  /** Every department and sub-group: any of them can be chosen for "Specific departments or sub-groups". */
   shareGroups: CalendarGroup[];
-  people: { id: string; full_name: string }[];
+  people: CalendarPerson[];
+  teamSuggestions: string[];
   colors: ReturnType<typeof useColors>;
   testIDPrefix: string;
 }) {
   const [openTime, setOpenTime] = useState<'start' | 'end' | null>(null);
-  // Visibility is stored as 'private' | 'group' | 'company'. Team visibility reaches
-  // shared_group_id when set, otherwise the event's own team (group_id):
-  //   My sub-group  -> own sub-group (no shared team)
-  //   My department -> own department (the parent of a sub-group; nothing extra for a department)
-  //   Specific      -> any chosen department or sub-group
+  // Visibility is stored as 'private' | 'group' | 'company'. Team visibility reaches the
+  // departments / sub-groups in shared_group_ids, or the event's own team when that is empty:
+  //   My sub-group  -> own sub-group (empty list)
+  //   My department -> own department (its parent for a sub-group; empty list for a department)
+  //   Specific      -> one or more chosen departments / sub-groups
   const owner = findGroup(shareGroups, draft.group_id);
   const ownerIsSub = !!owner?.parent_id;
   const ownDept = departmentOf(shareGroups, draft.group_id);
   type Choice = 'private' | 'sub' | 'dept' | 'specific' | 'company';
+  const ids = draft.shared_group_ids;
   const visibilityChoice: Choice =
     draft.visibility === 'group'
-      ? !draft.shared_group_id
-        ? ownerIsSub ? 'sub' : 'dept'
-        : ownerIsSub && draft.shared_group_id === ownDept?.id
-          ? 'dept'
-          : 'specific'
+      ? draft.share_specific
+        ? 'specific'
+        : ids.length === 0
+          ? ownerIsSub ? 'sub' : 'dept'
+          : ownerIsSub && ids.length === 1 && ids[0] === ownDept?.id
+            ? 'dept'
+            : 'specific'
       : draft.visibility === 'company'
         ? 'company'
         : 'private';
   const shareChoices = orderedGroups(shareGroups);
   const chooseVisibility = (value: Choice) => {
+    setField('share_specific', value === 'specific');
     if (value === 'private' || value === 'company') {
       setField('visibility', value);
-      setField('shared_group_id', '');
+      setField('shared_group_ids', []);
       return;
     }
     setField('visibility', 'group');
-    if (value === 'sub') setField('shared_group_id', '');
-    else if (value === 'dept') setField('shared_group_id', ownerIsSub ? ownDept?.id ?? '' : '');
-    else
-      setField(
-        'shared_group_id',
-        visibilityChoice === 'specific' && draft.shared_group_id
-          ? draft.shared_group_id
-          : shareChoices.find((group) => group.id !== draft.group_id && group.id !== ownDept?.id)?.id ?? shareChoices[0]?.id ?? '',
-      );
+    if (value === 'sub') setField('shared_group_ids', []);
+    else if (value === 'dept') setField('shared_group_ids', ownerIsSub && ownDept ? [ownDept.id] : []);
+    else setField('shared_group_ids', visibilityChoice === 'specific' ? ids : []);
   };
+  const toggleShare = (id: string) =>
+    setField('shared_group_ids', ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]);
+  const requiredInput = (key: 'topic' | 'team' | 'location', label: string, placeholder: string) => (
+    <>
+      <Text style={[styles.fieldLabel, styles.fieldGap, { color: colors.secondaryForeground }]}>
+        {label} <Text style={{ color: colors.destructive }}>*</Text>
+      </Text>
+      <TextInput
+        testID={`${testIDPrefix}-${key}`}
+        value={draft[key]}
+        onChangeText={(value) => setField(key, value)}
+        placeholder={placeholder}
+        placeholderTextColor={colors.mutedForeground}
+        maxLength={key === 'team' ? 100 : 200}
+        autoCapitalize="sentences"
+        style={[styles.fieldInput, { color: colors.foreground, backgroundColor: colors.card, borderColor: colors.border }]}
+      />
+    </>
+  );
+  const teamQuery = draft.team.trim().toLowerCase();
+  const teamMatches = teamSuggestions
+    .filter((team) => team.toLowerCase() !== teamQuery && (!teamQuery || team.toLowerCase().includes(teamQuery)))
+    .slice(0, 8);
   return (
     <View>
       <Text style={[styles.fieldLabel, { color: colors.secondaryForeground }]}>{t('Event name')}</Text>
@@ -1408,6 +1481,17 @@ function EventForm({
         autoCapitalize="sentences"
         style={[styles.fieldInput, { color: colors.foreground, backgroundColor: colors.card, borderColor: colors.border }]}
       />
+
+      {requiredInput('topic', t('Topic'), t('e.g. Cycle planning, product training'))}
+      {requiredInput('team', t('Team'), t('e.g. Eagles 1, Falcons'))}
+      {teamMatches.length ? (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[styles.choiceScroll, { marginTop: 8 }]}>
+          {teamMatches.map((team) => (
+            <ChoiceChip key={team} label={team} selected={false} onPress={() => setField('team', team)} />
+          ))}
+        </ScrollView>
+      ) : null}
+      {requiredInput('location', t('Location'), t('e.g. Banha office, online'))}
 
       <Text style={[styles.fieldLabel, styles.fieldGap, { color: colors.secondaryForeground }]}>
         {t('Date')}
@@ -1478,8 +1562,8 @@ function EventForm({
                   key={group.id}
                   onPress={() => {
                     // keep "My sub-group / My department" meaning the same after a team change
-                    if (visibilityChoice === 'sub') setField('shared_group_id', '');
-                    if (visibilityChoice === 'dept') setField('shared_group_id', group.parent_id ?? '');
+                    if (visibilityChoice === 'sub') setField('shared_group_ids', []);
+                    if (visibilityChoice === 'dept') setField('shared_group_ids', group.parent_id ? [group.parent_id] : []);
                     setField('group_id', group.id);
                   }}
                   style={[
@@ -1517,21 +1601,14 @@ function EventForm({
       <Text style={[styles.fieldLabel, styles.fieldGap, { color: colors.secondaryForeground }]}>
         {t('Assign to')}
       </Text>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.choiceScroll}>
-        <ChoiceChip
-          label={t('No one')}
-          selected={!draft.assigned_to}
-          onPress={() => setField('assigned_to', '')}
-        />
-        {people.map((person) => (
-          <ChoiceChip
-            key={person.id}
-            label={person.full_name}
-            selected={draft.assigned_to === person.id}
-            onPress={() => setField('assigned_to', person.id)}
-          />
-        ))}
-      </ScrollView>
+      <AssigneePicker
+        value={draft.assignees}
+        onChange={(next) => setField('assignees', next)}
+        people={people}
+        groups={shareGroups}
+        colors={colors}
+        testID={`${testIDPrefix}-assign`}
+      />
 
       <Text style={[styles.fieldLabel, styles.fieldGap, { color: colors.secondaryForeground }]}>
         {t('Visibility')}
@@ -1542,7 +1619,7 @@ function EventForm({
             ['private', t('Only me')],
             ...(ownerIsSub ? [['sub', t('My sub-group')] as const] : []),
             ['dept', t('My department')],
-            ['specific', t('Specific department or sub-group')],
+            ['specific', t('Specific departments or sub-groups')],
             ['company', t('Everyone')],
           ] as const
         ).map(([value, label]) => (
@@ -1558,16 +1635,16 @@ function EventForm({
       {visibilityChoice === 'specific' ? (
         <>
           <Text style={[styles.fieldLabel, styles.fieldGap, { color: colors.secondaryForeground }]}>
-            {t('Share with')}
+            {t('Share with')} <Text style={{ color: colors.mutedForeground, fontFamily: 'Inter_400Regular' }}>· {t('choose one or more')}</Text>
           </Text>
           <View style={styles.choiceWrap}>
             {shareChoices.map((group) => {
-              const selected = draft.shared_group_id === group.id;
+              const selected = ids.includes(group.id);
               return (
                 <Pressable
                   key={group.id}
                   testID={`${testIDPrefix}-share-${group.id}`}
-                  onPress={() => setField('shared_group_id', group.id)}
+                  onPress={() => toggleShare(group.id)}
                   style={[
                     styles.choiceChip,
                     {
@@ -1575,9 +1652,10 @@ function EventForm({
                       borderColor: selected ? colors.primary : colors.border,
                     },
                   ]}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected }}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: selected }}
                 >
+                  <Feather name={selected ? 'check-square' : 'square'} size={14} color={selected ? colors.primary : colors.mutedForeground} />
                   <View style={[styles.eventDot, { backgroundColor: group.color || colors.primary }]} />
                   <Text
                     numberOfLines={1}
@@ -1630,6 +1708,150 @@ function EventForm({
           { color: colors.foreground, backgroundColor: colors.card, borderColor: colors.border },
         ]}
       />
+    </View>
+  );
+}
+
+/**
+ * Assign to several people: chosen people as removable chips, and a search box that
+ * suggests names (and whole departments) as you type.
+ */
+function AssigneePicker({
+  value,
+  onChange,
+  people,
+  groups,
+  colors,
+  testID,
+}: {
+  value: string[];
+  onChange: (next: string[]) => void;
+  people: CalendarPerson[];
+  groups: CalendarGroup[];
+  colors: ReturnType<typeof useColors>;
+  testID: string;
+}) {
+  const [query, setQuery] = useState('');
+  const q = query.trim().toLowerCase();
+  const chosen = value
+    .map((id) => people.find((person) => person.id === id) ?? { id, full_name: t('Someone'), group_id: null } as CalendarPerson)
+    .filter(Boolean);
+  const words = (name: string) => name.toLowerCase().split(/\s+/);
+  const personHits = q
+    ? people
+        .filter((person) => !value.includes(person.id))
+        .filter((person) => person.full_name.toLowerCase().includes(q) || (person.email ?? '').toLowerCase().includes(q))
+        .sort((a, b) => {
+          // names that start with what was typed come first
+          const sa = words(a.full_name).some((w) => w.startsWith(q)) ? 0 : 1;
+          const sb = words(b.full_name).some((w) => w.startsWith(q)) ? 0 : 1;
+          return sa - sb || a.full_name.localeCompare(b.full_name);
+        })
+        .slice(0, 8)
+    : [];
+  const groupHits = q.length >= 2
+    ? groups
+        .filter((group) => group.name.toLowerCase().includes(q))
+        .map((group) => ({
+          group,
+          members: people.filter((person) => inTree(groups, person.group_id, group.id) && !value.includes(person.id)),
+        }))
+        .filter((hit) => hit.members.length > 0)
+        .slice(0, 3)
+    : [];
+  const add = (ids: string[]) => {
+    onChange([...value, ...ids.filter((id) => !value.includes(id))]);
+    setQuery('');
+  };
+  return (
+    <View>
+      {chosen.length ? (
+        <View style={[styles.choiceWrap, { marginBottom: 8 }]}>
+          {chosen.map((person) => (
+            <Pressable
+              key={person.id}
+              testID={`${testID}-chosen-${person.id}`}
+              onPress={() => onChange(value.filter((id) => id !== person.id))}
+              style={[styles.choiceChip, { backgroundColor: colors.accent, borderColor: colors.primary }]}
+              accessibilityRole="button"
+              accessibilityLabel={t('Remove {name}', { name: person.full_name })}
+            >
+              <Text numberOfLines={1} style={[styles.choiceText, { color: colors.primary }]}>{person.full_name}</Text>
+              <Feather name="x" size={13} color={colors.primary} />
+            </Pressable>
+          ))}
+          {chosen.length > 1 ? (
+            <Pressable onPress={() => onChange([])} style={[styles.choiceChip, { borderColor: colors.border, backgroundColor: colors.card }]} accessibilityRole="button">
+              <Text style={[styles.choiceText, { color: colors.mutedForeground }]}>{t('Clear all')}</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
+      <View style={[styles.searchField, { backgroundColor: colors.card, borderColor: colors.border }]}>
+        <Feather name="user-plus" size={16} color={colors.mutedForeground} />
+        <TextInput
+          testID={`${testID}-search`}
+          value={query}
+          onChangeText={setQuery}
+          placeholder={chosen.length ? t('Add another person…') : t('Type a name to assign…')}
+          placeholderTextColor={colors.mutedForeground}
+          autoCorrect={false}
+          autoCapitalize="none"
+          style={[styles.searchFieldInput, { color: colors.foreground }, { outlineStyle: 'none' } as object]}
+        />
+      </View>
+      {personHits.length || groupHits.length ? (
+        <View style={[styles.suggestBox, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          {personHits.map((person) => {
+            const group = groups.find((g) => g.id === person.group_id);
+            return (
+              <Pressable
+                key={person.id}
+                testID={`${testID}-suggest-${person.id}`}
+                onPress={() => add([person.id])}
+                style={({ pressed }) => [styles.suggestRow, pressed && { backgroundColor: colors.accent }]}
+                accessibilityRole="button"
+              >
+                <View style={[styles.suggestAvatar, { backgroundColor: group?.color || colors.highlight }]}>
+                  <Text style={styles.suggestAvatarText}>{person.initials || initialsFor(person.full_name)}</Text>
+                </View>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text numberOfLines={1} style={[styles.suggestName, { color: colors.foreground }]}>{person.full_name}</Text>
+                  <Text numberOfLines={1} style={[styles.suggestMeta, { color: colors.mutedForeground }]}>
+                    {group ? groupPath(groups, group.id, group.name) : t('No department')}
+                  </Text>
+                </View>
+                <Feather name="plus" size={16} color={colors.primary} />
+              </Pressable>
+            );
+          })}
+          {groupHits.map(({ group, members }) => (
+            <Pressable
+              key={group.id}
+              onPress={() => add(members.map((person) => person.id))}
+              style={({ pressed }) => [styles.suggestRow, pressed && { backgroundColor: colors.accent }]}
+              accessibilityRole="button"
+            >
+              <View style={[styles.suggestAvatar, { backgroundColor: group.color || colors.highlight }]}>
+                <Feather name="users" size={13} color="#FFFFFF" />
+              </View>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text numberOfLines={1} style={[styles.suggestName, { color: colors.foreground }]}>
+                  {t('Everyone in {name}', { name: groupPath(groups, group.id, group.name) })}
+                </Text>
+                <Text style={[styles.suggestMeta, { color: colors.mutedForeground }]}>{tn(members.length, '{n} person', '{n} people')}</Text>
+              </View>
+              <Feather name="plus" size={16} color={colors.primary} />
+            </Pressable>
+          ))}
+        </View>
+      ) : q ? (
+        <Text style={[styles.fieldHint, { color: colors.mutedForeground }]}>{t('No one matches “{q}”.', { q: query.trim() })}</Text>
+      ) : (
+        <Text style={[styles.fieldHint, { color: colors.mutedForeground }]}>
+          {chosen.length ? tn(chosen.length, '{n} person assigned', '{n} people assigned') : t('Not assigned to anyone yet.')}
+        </Text>
+      )}
     </View>
   );
 }
@@ -1709,8 +1931,11 @@ function EventDetails({
         />
       </View>
       <InfoRow icon="clock" label={t('When')} value={`${dateTitle(event.date)} · ${displayTime(event.time_start)}${event.time_end ? ` – ${displayTime(event.time_end)}` : ''}`} />
+      {event.topic ? <InfoRow icon="bookmark" label={t('Topic')} value={event.topic} /> : null}
+      {event.team ? <InfoRow icon="flag" label={t('Team')} value={event.team} /> : null}
+      {event.location ? <InfoRow icon="map-pin" label={t('Location')} value={event.location} /> : null}
       <InfoRow icon="users" label={t('Department')} value={groupName} detailColor={groupColor} />
-      <InfoRow icon="user" label={t('Assigned to')} value={assignedName} />
+      <InfoRow icon="user" label={t('Assigned to')} value={assignedName} multiline />
       <InfoRow icon="eye" label={t('Visibility')} value={audience} />
       {event.notes ? <InfoRow icon="file-text" label={t('Notes')} value={event.notes} multiline /> : null}
       {event.created_at ? (
@@ -1875,6 +2100,14 @@ const styles = StyleSheet.create({
   fieldHint: { fontSize: 10, marginTop: 5, lineHeight: 15 },
   choiceWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
   choiceScroll: { flexDirection: 'row', gap: 7, paddingRight: 10 },
+  searchField: { minHeight: 46, borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  searchFieldInput: { flex: 1, minWidth: 0, minHeight: 44, fontSize: 14, fontFamily: 'Inter_500Medium' },
+  suggestBox: { borderWidth: 1, borderRadius: 12, marginTop: 6, paddingVertical: 4, overflow: 'hidden' },
+  suggestRow: { minHeight: 46, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 10 },
+  suggestAvatar: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  suggestAvatarText: { color: '#FFFFFF', fontSize: 10, fontFamily: 'Inter_700Bold' },
+  suggestName: { fontSize: 13.5, fontFamily: 'Inter_600SemiBold' },
+  suggestMeta: { fontSize: 11.5, fontFamily: 'Inter_400Regular', marginTop: 1 },
   choiceChip: { minHeight: 33, maxWidth: 200, borderWidth: 1, borderRadius: 17, paddingHorizontal: 11, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
   choiceText: { fontSize: 11, fontFamily: 'Inter_600SemiBold' },
   colorChoices: { flexDirection: 'row', flexWrap: 'wrap', gap: 11 },

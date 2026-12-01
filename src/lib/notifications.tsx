@@ -10,7 +10,7 @@ import {
   type PropsWithChildren,
 } from 'react';
 import { Platform } from 'react-native';
-import { useCalendar, type CalendarEvent } from './calendar-context';
+import { useCalendar, type CalendarEvent, assigneesOf } from './calendar-context';
 import { dateTitle, displayTime, parseLocalDate } from './calendar-date';
 import { t } from './i18n';
 import { usePreferences } from './preferences';
@@ -257,7 +257,7 @@ export function NotificationsProvider({ children }: PropsWithChildren) {
         const now = Date.now();
         const horizon = now + REMINDER_DAYS * 86_400_000;
         const mine = events
-          .filter((e: CalendarEvent) => e.status !== 'rejected' && (e.assigned_to === userId || e.created_by === userId))
+          .filter((e: CalendarEvent) => e.status !== 'rejected' && (assigneesOf(e).includes(userId) || e.created_by === userId))
           .map((e) => ({ e, at: reminderTime(e) }))
           .filter((x): x is { e: CalendarEvent; at: Date } => !!x.at && x.at.getTime() > now && x.at.getTime() < horizon)
           .sort((a, b) => a.at.getTime() - b.at.getTime())

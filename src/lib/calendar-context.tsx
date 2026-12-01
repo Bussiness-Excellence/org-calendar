@@ -53,7 +53,15 @@ export interface CalendarEvent {
   /** With team visibility: the one team the event is shared with (empty = its own team). */
   shared_group_id?: string | null;
   created_by: string;
+  /** The first assignee (kept for older app versions); use `assignees`. */
   assigned_to?: string | null;
+  /** Everyone the event is assigned to. */
+  assignees?: string[] | null;
+  /** With team visibility: the departments / sub-groups it is shared with (empty = its own team). */
+  shared_group_ids?: string[] | null;
+  location?: string | null;
+  team?: string | null;
+  topic?: string | null;
   visibility: 'private' | 'group' | 'company';
   status: 'pending' | 'approved' | 'rejected';
   rejection_note?: string | null;
@@ -81,12 +89,30 @@ export interface EventDraft {
   notes: string;
   group_id: string;
   visibility: 'private' | 'group' | 'company';
-  /** Set together with visibility 'group' for "Specific team"; empty means "My team". */
-  shared_group_id: string;
+  /** With visibility 'group': the departments / sub-groups it is shared with; empty means its own team. */
+  shared_group_ids: string[];
   color: string;
   time_start: string;
   time_end: string;
-  assigned_to: string;
+  /** Everyone the event is assigned to. */
+  assignees: string[];
+  location: string;
+  team: string;
+  topic: string;
+  /** Form state only: "Specific departments or sub-groups" is chosen (even before any is picked). */
+  share_specific?: boolean;
+}
+
+/** Everyone an event is assigned to (older events only have assigned_to). */
+export function assigneesOf(event: Pick<CalendarEvent, 'assignees' | 'assigned_to'>): string[] {
+  if (event.assignees && event.assignees.length) return event.assignees;
+  return event.assigned_to ? [event.assigned_to] : [];
+}
+
+/** The departments / sub-groups a team-visible event reaches. */
+export function audienceGroupsOf(event: Pick<CalendarEvent, 'shared_group_ids' | 'shared_group_id' | 'group_id'>): string[] {
+  if (event.shared_group_ids && event.shared_group_ids.length) return event.shared_group_ids;
+  return [event.shared_group_id || event.group_id];
 }
 
 export interface LogoUpload {
@@ -190,6 +216,8 @@ function friendlyError(error: { message?: string; code?: string } | null): Error
   if (/violates row-level security|permission denied|42501/i.test(message + (error?.code ?? ''))) {
     return new Error(t('You do not have permission to do that.'));
   }
+  if (/ASSIGNEES:/.test(message)) return new Error(t('Everyone assigned must belong to this organization.'));
+  if (/SHARED_GROUPS:/.test(message)) return new Error(t('Choose departments or sub-groups from this organization.'));
   if (/foreign key/i.test(message)) {
     return new Error(t('That item is linked to something that no longer exists. Refresh and try again.'));
   }
@@ -360,11 +388,14 @@ export function CalendarProvider({ children }: PropsWithChildren) {
         notes: draft.notes.trim() || null,
         group_id: draft.group_id,
         visibility: draft.visibility,
-        shared_group_id: draft.visibility === 'group' && draft.shared_group_id ? draft.shared_group_id : null,
+        shared_group_ids: draft.visibility === 'group' ? draft.shared_group_ids : [],
         color: draft.color,
         time_start: draft.time_start.trim() || null,
         time_end: draft.time_end.trim() || null,
-        assigned_to: draft.assigned_to || null,
+        assignees: draft.assignees,
+        location: draft.location.trim() || null,
+        team: draft.team.trim() || null,
+        topic: draft.topic.trim() || null,
       };
       const result = id
         ? await supabase.from('assignments').update(payload).eq('id', id).select('status').single()

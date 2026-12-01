@@ -8,6 +8,7 @@ import { NotificationsBell } from '@/components/NotificationsBell';
 import { chipColors } from '@/constants/colors';
 import { useColors } from '@/hooks/useColors';
 import {
+  assigneesOf,
   initialsFor,
   type CalendarEvent,
   type CalendarGroup,
@@ -117,7 +118,7 @@ export function DesktopCalendar(props: DesktopCalendarProps) {
   // "My tasks": only events assigned to me
   const me = profile?.id ?? null;
   const [mineOnly, setMineOnly] = useState(false);
-  const shown = useMemo(() => (mineOnly && me ? events.filter((e) => e.assigned_to === me) : events), [events, mineOnly, me]);
+  const shown = useMemo(() => (mineOnly && me ? events.filter((e) => assigneesOf(e).includes(me)) : events), [events, mineOnly, me]);
 
   const byDate = useMemo(() => {
     const map = new Map<string, CalendarEvent[]>();
@@ -145,7 +146,7 @@ export function DesktopCalendar(props: DesktopCalendarProps) {
     }));
   }, [today]);
   const weekCount = events.filter((e) => thisWeek.has(e.date)).length;
-  const myTaskCount = me ? (allEvents ?? events).filter((e) => e.assigned_to === me && e.date >= today).length : 0;
+  const myTaskCount = me ? (allEvents ?? events).filter((e) => assigneesOf(e).includes(me) && e.date >= today).length : 0;
   const weekDays = useMemo(() => {
     const start = weekStart(selectedDate);
     return Array.from({ length: 7 }, (_, i) => {
@@ -450,6 +451,35 @@ export function DesktopCalendar(props: DesktopCalendarProps) {
             </View>
           ) : null}
 
+          {reviewQueue.length > 0 ? (
+            <View style={[styles.reviewBlock, styles.reviewInMain]}>
+              <View style={styles.sideTitleRow}>
+                <Text style={[styles.sideTitle, { color: colors.secondaryForeground }]}>{t('Waiting for you')}</Text>
+                <View style={[styles.badge, { backgroundColor: colors.warningSurface }]}>
+                  <Text style={[styles.badgeText, { color: colors.warning }]}>{reviewQueue.length}</Text>
+                </View>
+              </View>
+              {reviewQueue.map((e) => (
+                <View key={e.id} style={[styles.reviewCard, { borderColor: colors.border, backgroundColor: colors.secondary }]}>
+                  <Pressable onPress={() => onOpenEvent(e)} accessibilityRole="button">
+                    <Text style={[styles.reviewTitle, { color: colors.foreground }]}>{e.title}</Text>
+                    <Text style={[styles.reviewMeta, { color: colors.mutedForeground }]}>{personName(e)} · {shortDateTitle(e.date)}</Text>
+                  </Pressable>
+                  <View style={styles.reviewActions}>
+                    <Pressable disabled={busy} onPress={() => onApprove(e)} style={[styles.approve, { backgroundColor: colors.primary }]} accessibilityRole="button" accessibilityLabel={t('Approve {title}', { title: e.title })}>
+                      <Text style={[styles.approveText, { color: colors.primaryForeground }]}>{t('Approve')}</Text>
+                    </Pressable>
+                    {approvalsOn ? (
+                      <Pressable onPress={() => onSendBack(e)} style={[styles.sendBack, { borderColor: colors.border, backgroundColor: colors.card }]} accessibilityRole="button" accessibilityLabel={t('Send back {title}', { title: e.title })}>
+                        <Text style={[styles.sendBackText, { color: colors.foreground }]}>{t('Send back')}</Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
+                </View>
+              ))}
+            </View>
+          ) : null}
+
           {mode === 'month' ? (
             <View style={styles.monthWrap}>
               <View style={styles.gridHead}>
@@ -468,7 +498,10 @@ export function DesktopCalendar(props: DesktopCalendarProps) {
                     <View key={key} style={styles.cellSlot}>
                       <Pressable
                         testID={`calendar-day-${key}`}
-                        onPress={() => pickDay(date)}
+                        onPress={() => {
+                          pickDay(date);
+                          setMode('week');
+                        }}
                         style={[
                           styles.cell,
                           { borderColor: colors.tileBorder, backgroundColor: other ? colors.tileMuted : colors.tile },
@@ -569,104 +602,6 @@ export function DesktopCalendar(props: DesktopCalendarProps) {
           )}
         </ScrollView>
 
-        {/* Right panel: the selected day as a timeline */}
-        <ScrollView style={[styles.side, { backgroundColor: colors.card, borderColor: colors.border }, panelShadow(colors)]} contentContainerStyle={styles.sideContent}>
-          {reviewQueue.length > 0 ? (
-            <View style={styles.reviewBlock}>
-              <View style={styles.sideTitleRow}>
-                <Text style={[styles.sideTitle, { color: colors.secondaryForeground }]}>{t('Waiting for you')}</Text>
-                <View style={[styles.badge, { backgroundColor: colors.warningSurface }]}>
-                  <Text style={[styles.badgeText, { color: colors.warning }]}>{reviewQueue.length}</Text>
-                </View>
-              </View>
-              {reviewQueue.map((e) => (
-                <View key={e.id} style={[styles.reviewCard, { borderColor: colors.border, backgroundColor: colors.secondary }]}>
-                  <Pressable onPress={() => onOpenEvent(e)} accessibilityRole="button">
-                    <Text style={[styles.reviewTitle, { color: colors.foreground }]}>{e.title}</Text>
-                    <Text style={[styles.reviewMeta, { color: colors.mutedForeground }]}>{personName(e)} · {shortDateTitle(e.date)}</Text>
-                  </Pressable>
-                  <View style={styles.reviewActions}>
-                    <Pressable disabled={busy} onPress={() => onApprove(e)} style={[styles.approve, { backgroundColor: colors.primary }]} accessibilityRole="button" accessibilityLabel={t('Approve {title}', { title: e.title })}>
-                      <Text style={[styles.approveText, { color: colors.primaryForeground }]}>{t('Approve')}</Text>
-                    </Pressable>
-                    {approvalsOn ? (
-                      <Pressable onPress={() => onSendBack(e)} style={[styles.sendBack, { borderColor: colors.border, backgroundColor: colors.card }]} accessibilityRole="button" accessibilityLabel={t('Send back {title}', { title: e.title })}>
-                        <Text style={[styles.sendBackText, { color: colors.foreground }]}>{t('Send back')}</Text>
-                      </Pressable>
-                    ) : null}
-                  </View>
-                </View>
-              ))}
-            </View>
-          ) : null}
-
-          <Text style={[styles.dayKicker, { color: colors.todayText }]}>{selectedWeekday.toUpperCase()}</Text>
-          <Text style={[styles.dayBig, { color: colors.foreground }]}>{selectedShort}</Text>
-          <Text style={[styles.dayCount, { color: colors.mutedForeground }]}>
-            {tn(selectedEvents.length, '{n} event scheduled', '{n} events scheduled')}
-          </Text>
-
-          {selectedEvents.length === 0 ? (
-            <View style={[styles.emptyDay, { borderColor: colors.border }]}>
-              <Feather name="sun" size={20} color={colors.faint} />
-              <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>{t('Nothing planned for this day.')}</Text>
-              <Pressable onPress={onNewEvent} style={[styles.emptyAdd, { borderColor: colors.highlight }]} accessibilityRole="button">
-                <Feather name="plus" size={14} color={colors.highlight} />
-                <Text style={[styles.emptyAddText, { color: colors.highlight }]}>{t('Add event')}</Text>
-              </Pressable>
-            </View>
-          ) : (
-            <View style={styles.timeline}>
-              {[...selectedEvents]
-                .sort((a, b) => (a.time_start ?? '').localeCompare(b.time_start ?? ''))
-                .map((e) => {
-                  const people = attendees(e);
-                  const dur = durationLabel(e.time_start, e.time_end);
-                  const waiting = e.status !== 'approved';
-                  return (
-                    <View key={e.id} style={styles.tlRow}>
-                      <Text style={[styles.tlTime, { color: colors.secondaryForeground }]}>
-                        {e.time_start ? displayTime(e.time_start) : t('All day')}
-                      </Text>
-                      <Pressable
-                        onPress={() => onOpenEvent(e)}
-                        style={({ pressed }) => [
-                          styles.tlCard,
-                          { backgroundColor: dark ? colors.muted : colors.card, borderColor: colors.border, borderStartColor: eventColor(e) },
-                          waiting && { borderStyle: 'dashed' },
-                          pressed && { opacity: 0.85 },
-                        ]}
-                        accessibilityRole="button"
-                      >
-                        <Text numberOfLines={2} style={[styles.tlTitle, { color: colors.foreground }]}>{e.title}</Text>
-                        <Text numberOfLines={2} style={[styles.tlMeta, { color: colors.mutedForeground }]}>
-                          {[groupName(e.group_id), dur].filter(Boolean).join(' · ')}
-                          {waiting ? ` · ${t('Pending')}` : ''}
-                        </Text>
-                        {e.notes ? (
-                          <Text numberOfLines={2} style={[styles.tlNotes, { color: colors.mutedForeground }]}>{e.notes}</Text>
-                        ) : null}
-                        <View style={styles.tlFoot}>
-                          <View style={styles.avatars}>
-                            {people.map((p, i) => (
-                              <View key={p.id} style={[styles.miniAvatar, { backgroundColor: colorOfPerson(p), borderColor: dark ? colors.muted : colors.card }, i > 0 && { marginStart: -7 }]}>
-                                <Text style={styles.miniAvatarText}>{p.initials || initialsFor(p.full_name)}</Text>
-                              </View>
-                            ))}
-                          </View>
-                          {e.created_at ? (
-                            <Text numberOfLines={2} style={[styles.tlAdded, { color: colors.mutedForeground }]}>
-                              {t('Added {when}', { when: shortStampLabel(e.created_at) })}
-                            </Text>
-                          ) : null}
-                        </View>
-                      </Pressable>
-                    </View>
-                  );
-                })}
-            </View>
-          )}
-        </ScrollView>
       </View>
     </View>
   );
@@ -762,7 +697,7 @@ function SearchBox({
     const today = localDateString();
     return {
       events: events
-        .filter((e) => hit(e.title) || hit(e.notes))
+        .filter((e) => hit(e.title) || hit(e.notes) || hit(e.topic) || hit(e.team) || hit(e.location))
         .sort((a, b) => {
           // upcoming first, then the most recent past ones
           const fa = a.date >= today;
@@ -893,15 +828,36 @@ function EventChip({
         <View style={styles.richChip}>
           <View style={styles.richHead}>
             {waiting ? <Feather name="clock" size={10} color={colors.mutedForeground} /> : null}
-            <Text numberOfLines={2} style={[styles.richDept, { color: chip.text }]}>{(department ?? '').toUpperCase()}</Text>
+            <Text style={[styles.richDept, { color: chip.text }]}>{(department ?? '').toUpperCase()}</Text>
           </View>
-          <Text numberOfLines={3} style={[styles.richTitle, { color: colors.foreground }]}>{event.title}</Text>
+          <Text style={[styles.richTitle, { color: colors.foreground }]}>{event.title}</Text>
           {time ? <Text style={[styles.richTime, { color: chip.text }]}>{time}{event.time_end ? ` – ${displayTime(event.time_end)}` : ''}</Text> : null}
+          {event.topic ? (
+            <View style={styles.richLine}>
+              <Feather name="bookmark" size={11} color={colors.mutedForeground} />
+              <Text style={[styles.richInfo, { color: colors.secondaryForeground }]}>{event.topic}</Text>
+            </View>
+          ) : null}
+          {event.team ? (
+            <View style={styles.richLine}>
+              <Feather name="flag" size={11} color={colors.mutedForeground} />
+              <Text style={[styles.richInfo, { color: colors.secondaryForeground }]}>{event.team}</Text>
+            </View>
+          ) : null}
+          {event.location ? (
+            <View style={styles.richLine}>
+              <Feather name="map-pin" size={11} color={colors.mutedForeground} />
+              <Text style={[styles.richInfo, { color: colors.secondaryForeground }]}>{event.location}</Text>
+            </View>
+          ) : null}
           {subtitle ? (
-            <Text numberOfLines={2} style={[styles.richPerson, { color: colors.secondaryForeground }]}>{subtitle}</Text>
+            <View style={styles.richLine}>
+              <Feather name="user" size={11} color={colors.mutedForeground} />
+              <Text style={[styles.richPerson, { color: colors.secondaryForeground }]}>{subtitle}</Text>
+            </View>
           ) : null}
           {event.notes ? (
-            <Text numberOfLines={3} style={[styles.richNotes, { color: colors.mutedForeground }]}>{event.notes}</Text>
+            <Text style={[styles.richNotes, { color: colors.mutedForeground }]}>{event.notes}</Text>
           ) : null}
         </View>
       ) : (
@@ -1001,7 +957,10 @@ const styles = StyleSheet.create({
   richDept: { flex: 1, minWidth: 0, fontSize: 9.5, fontFamily: 'Inter_700Bold', letterSpacing: 0.6 },
   richTime: { fontSize: 10.5, fontFamily: 'Inter_700Bold' },
   richTitle: { fontSize: 13, fontFamily: 'Inter_700Bold', lineHeight: 17, writingDirection: 'auto' },
-  richPerson: { fontSize: 11.5, fontFamily: 'Inter_500Medium' },
+  richPerson: { flex: 1, minWidth: 0, fontSize: 11.5, fontFamily: 'Inter_500Medium' },
+  richLine: { flexDirection: 'row', alignItems: 'flex-start', gap: 5 },
+  richInfo: { flex: 1, minWidth: 0, fontSize: 11.5, fontFamily: 'Inter_500Medium', lineHeight: 15, writingDirection: 'auto' },
+  reviewInMain: { marginBottom: 4 },
   richNotes: { fontSize: 10.5, fontFamily: 'Inter_400Regular', lineHeight: 14, marginTop: 1, writingDirection: 'auto' },
   week: { flexDirection: 'row', gap: 8, flex: 1 },
   weekCol: { flex: 1, minWidth: 0, minHeight: 520, borderWidth: 1, borderRadius: 14, overflow: 'hidden' },
