@@ -10,8 +10,8 @@ import {
   type PropsWithChildren,
 } from 'react';
 import { Platform } from 'react-native';
-import { useCalendar, type CalendarEvent, assigneesOf } from './calendar-context';
-import { dateTitle, displayTime, parseLocalDate } from './calendar-date';
+import { useCalendar, type CalendarEvent, assigneesOf, lastDayOf } from './calendar-context';
+import { dateTitle, displayTime, localDateString, parseLocalDate } from './calendar-date';
 import { t } from './i18n';
 import { usePreferences } from './preferences';
 import { remindersKey, useReminders } from './reminders';
@@ -93,7 +93,7 @@ function webPermission(): NotificationsValue['permission'] {
 }
 
 export function NotificationsProvider({ children }: PropsWithChildren) {
-  const { userId, profile, events, people } = useCalendar();
+  const { userId, profile, events, people, dataLoading } = useCalendar();
   const { reminders } = usePreferences();
   const queryClient = useQueryClient();
   const active = !!userId && !!profile?.is_active;
@@ -306,7 +306,28 @@ export function NotificationsProvider({ children }: PropsWithChildren) {
     [key, queryClient],
   );
 
-  const items = query.data ?? [];
+  // Notifications about events that are over (their last day has passed) are removed
+  // automatically; personal reminders stay until you clear them.
+  const today = localDateString();
+  const isOver = useCallback(
+    (n: AppNotification) => {
+      // wait for the events so a several-day event that is still running is not cleared
+      if (dataLoading || n.kind === 'reminder' || !n.event_date) return false;
+      const event = n.event_id ? events.find((e) => e.id === n.event_id) : undefined;
+      return (event ? lastDayOf(event) : n.event_date) < today;
+    },
+    [dataLoading, events, today],
+  );
+  const all = query.data ?? [];
+  const items = useMemo(() => all.filter((n) => !isOver(n)), [all, isOver]);
+  const cleared = useRef(new Set<string>());
+  useEffect(() => {
+    if (!active) return;
+    const ids = all.filter((n) => isOver(n) && !cleared.current.has(n.id)).map((n) => n.id);
+    if (!ids.length) return;
+    ids.forEach((id) => cleared.current.add(id));
+    void supabase.from('notifications').delete().in('id', ids);
+  }, [active, all, isOver]);
   const value = useMemo<NotificationsValue>(
     () => ({
       items,
