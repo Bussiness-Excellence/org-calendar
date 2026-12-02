@@ -38,9 +38,12 @@ import {
   assigneesOf,
   audienceGroupsOf,
   eventName,
+  lastDayOf,
+  occursOn,
+  overlaps,
 } from '@/lib/calendar-context';
 import { splitTeams, useOrgTeams, type OrgTeam } from '@/lib/teams';
-import { dateTitle, displayTime, localDateString, monthTitle, monthWeeks, parseLocalDate, shortDateTitle, shortStampLabel, stampLabel, weekdayLabels } from '@/lib/calendar-date';
+import { addDaysKey, dateTitle, daysBetween, displayTime, localDateString, monthTitle, monthWeeks, parseLocalDate, shortDateTitle, shortRangeTitle, shortStampLabel, stampLabel, weekdayLabels } from '@/lib/calendar-date';
 import { eventPalette } from '@/constants/colors';
 import { arrowForward, backIcon, dateLocale, forwardIcon, t, tn } from '@/lib/i18n';
 
@@ -49,6 +52,7 @@ type CalendarView = 'month' | 'schedule';
 const emptyDraft = (date: string, groupId: string, color: string): EventDraft => ({
   title: '',
   date,
+  end_date: '',
   notes: '',
   group_id: groupId,
   visibility: 'private',
@@ -120,13 +124,10 @@ export default function CalendarScreen() {
         ),
     [events, groupFilter, groups],
   );
-  const selectedEvents = visibleEvents.filter((event) => event.date === selectedDate);
-  const monthEvents = visibleEvents.filter((event) => {
-    const date = parseLocalDate(event.date);
-    return !!date &&
-      date.getFullYear() === cursor.getFullYear() &&
-      date.getMonth() === cursor.getMonth();
-  });
+  const selectedEvents = visibleEvents.filter((event) => occursOn(event, selectedDate));
+  const monthFrom = localDateString(new Date(cursor.getFullYear(), cursor.getMonth(), 1));
+  const monthTo = localDateString(new Date(cursor.getFullYear(), cursor.getMonth() + 1, 0));
+  const monthEvents = visibleEvents.filter((event) => overlaps(event, monthFrom, monthTo));
   const reviewQueue = events.filter(
     (event) =>
       event.status === 'pending' &&
@@ -197,6 +198,7 @@ export default function CalendarScreen() {
     setDraft({
       title: event.title,
       date: event.date,
+      end_date: event.end_date && event.end_date > event.date ? event.end_date : '',
       notes: event.notes ?? '',
       group_id: event.group_id,
       visibility: event.visibility ?? 'private',
@@ -248,6 +250,10 @@ export default function CalendarScreen() {
     }
     if (!parseLocalDate(draft.date)) {
       setFormError(t('Enter a valid date in YYYY-MM-DD format.'));
+      return;
+    }
+    if (draft.end_date && (!parseLocalDate(draft.end_date) || draft.end_date < draft.date)) {
+      setFormError(t('The end date must be on or after the start date.'));
       return;
     }
     const timePattern = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -810,7 +816,7 @@ export default function CalendarScreen() {
               {dates.map((date) => {
                 const dateKey = localDateString(date);
                 const inMonth = date.getMonth() === cursor.getMonth();
-                const dayEvents = visibleEvents.filter((event) => event.date === dateKey);
+                const dayEvents = visibleEvents.filter((event) => occursOn(event, dateKey));
                 const selected = dateKey === selectedDate;
                 const isToday = dateKey === today;
                 return (
@@ -1326,6 +1332,7 @@ function EventCard({
           ) : null}
         </View>
         <Text numberOfLines={1} style={[styles.eventMeta, { color: colors.mutedForeground }]}>
+          {lastDayOf(event) !== event.date ? `${shortRangeTitle(event.date, event.end_date)} · ` : ''}
           {displayTime(event.time_start)}
           {event.time_end ? ` – ${displayTime(event.time_end)}` : ''} · {groupName}
         </Text>
@@ -1419,6 +1426,12 @@ function EventForm({
   testIDPrefix: string;
 }) {
   const [openTime, setOpenTime] = useState<'start' | 'end' | null>(null);
+  const [customEnd, setCustomEnd] = useState(false);
+  // number of days the event lasts (1 when there is no valid end date)
+  const span =
+    draft.end_date && parseLocalDate(draft.end_date) && parseLocalDate(draft.date) && draft.end_date > draft.date
+      ? daysBetween(draft.date, draft.end_date) + 1
+      : 1;
   // Visibility is stored as 'private' | 'group' | 'company'. Team visibility reaches the
   // departments / sub-groups in shared_group_ids, or the event's own team when that is empty:
   //   My sub-group  -> own sub-group (empty list)
@@ -1493,13 +1506,62 @@ function EventForm({
       <TextInput
         testID={`${testIDPrefix}-date`}
         value={draft.date}
-        onChangeText={(value) => setField('date', value)}
+        onChangeText={(value) => {
+          // moving the start keeps the same number of days
+          if (draft.end_date && parseLocalDate(value) && parseLocalDate(draft.date)) {
+            setField('end_date', addDaysKey(value, daysBetween(draft.date, draft.end_date)));
+          }
+          setField('date', value);
+        }}
         placeholder={t('YYYY-MM-DD')}
         placeholderTextColor={colors.mutedForeground}
         autoCapitalize="none"
         keyboardType="numbers-and-punctuation"
         style={[styles.fieldInput, { color: colors.foreground, backgroundColor: colors.card, borderColor: colors.border }]}
       />
+
+      <Text style={[styles.fieldLabel, styles.fieldGap, { color: colors.secondaryForeground }]}>{t('How many days?')}</Text>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.choiceScroll}>
+        {[1, 2, 3, 4, 5, 7].map((n) => (
+          <ChoiceChip
+            key={n}
+            label={n === 1 ? t('One day') : t('{n} days', { n })}
+            selected={!customEnd && span === n}
+            onPress={() => {
+              setCustomEnd(false);
+              setField('end_date', n === 1 || !parseLocalDate(draft.date) ? '' : addDaysKey(draft.date, n - 1));
+            }}
+          />
+        ))}
+        <ChoiceChip
+          label={t('Other end date')}
+          selected={customEnd || span > 7 || span === 6}
+          onPress={() => {
+            setCustomEnd(true);
+            if (!draft.end_date && parseLocalDate(draft.date)) setField('end_date', addDaysKey(draft.date, 1));
+          }}
+        />
+      </ScrollView>
+      {customEnd || span === 6 || span > 7 ? (
+        <>
+          <Text style={[styles.fieldLabel, styles.fieldGap, { color: colors.secondaryForeground }]}>{t('Last day')}</Text>
+          <TextInput
+            testID={`${testIDPrefix}-end-date`}
+            value={draft.end_date}
+            onChangeText={(value) => setField('end_date', value)}
+            placeholder={t('YYYY-MM-DD')}
+            placeholderTextColor={colors.mutedForeground}
+            autoCapitalize="none"
+            keyboardType="numbers-and-punctuation"
+            style={[styles.fieldInput, { color: colors.foreground, backgroundColor: colors.card, borderColor: colors.border }]}
+          />
+        </>
+      ) : null}
+      {span > 1 ? (
+        <Text testID={`${testIDPrefix}-range`} style={[styles.rangeNote, { color: colors.primary }]}>
+          {t('{start} to {end} ({n} days)', { start: dateTitle(draft.date), end: dateTitle(draft.end_date), n: span })}
+        </Text>
+      ) : null}
 
       <View style={styles.twoFields}>
         <TimeField
@@ -2080,7 +2142,16 @@ function EventDetails({
           }
         />
       </View>
-      <InfoRow icon="clock" label={t('When')} value={`${dateTitle(event.date)} · ${displayTime(event.time_start)}${event.time_end ? ` – ${displayTime(event.time_end)}` : ''}`} />
+      <InfoRow
+        icon="clock"
+        label={t('When')}
+        multiline
+        value={`${
+          lastDayOf(event) !== event.date
+            ? `${t('{start} to {end}', { start: dateTitle(event.date), end: dateTitle(lastDayOf(event)) })} (${t('{n} days', { n: daysBetween(event.date, lastDayOf(event)) + 1 })})`
+            : dateTitle(event.date)
+        } · ${displayTime(event.time_start)}${event.time_end ? ` – ${displayTime(event.time_end)}` : ''}`}
+      />
       {event.team ? <InfoRow icon="flag" label={t('Team')} value={event.team} /> : null}
       {event.location ? <InfoRow icon="map-pin" label={t('Location')} value={event.location} strong /> : null}
       <InfoRow icon="users" label={t('Department')} value={groupName} detailColor={groupColor} />
@@ -2243,6 +2314,7 @@ const styles = StyleSheet.create({
   sheetTitle: { fontSize: 20, fontFamily: 'Inter_700Bold', letterSpacing: -0.4 },
   sheetSubtitle: { fontSize: 12, marginTop: 4, lineHeight: 18 },
   eventPlace: { fontFamily: 'Inter_700Bold' },
+  rangeNote: { marginTop: 8, fontSize: 13, fontFamily: 'Inter_600SemiBold' },
   teamField: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   teamFieldText: { flex: 1, fontSize: 15, fontFamily: 'Inter_500Medium' },
   teamList: { marginTop: 6, borderWidth: 1, borderRadius: 12, overflow: 'hidden' },

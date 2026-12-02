@@ -20,6 +20,27 @@ export function parseLocalDate(value: string): Date | null {
   return localDateString(date) === value ? date : null;
 }
 
+/** 'YYYY-MM-DD' moved by n days. */
+export function addDaysKey(value: string, n: number): string {
+  const date = parseLocalDate(value);
+  if (!date) return value;
+  date.setDate(date.getDate() + n);
+  return localDateString(date);
+}
+
+/** Whole days from a to b ('YYYY-MM-DD'). */
+export function daysBetween(a: string, b: string): number {
+  const da = parseLocalDate(a);
+  const db = parseLocalDate(b);
+  if (!da || !db) return 0;
+  return Math.round((db.getTime() - da.getTime()) / 86400000);
+}
+
+/** "Wed, Dec 2" or, for several days, "Wed, Dec 2 – Fri, Dec 4". */
+export function shortRangeTitle(start: string, end?: string | null): string {
+  return end && end > start ? `${shortDateTitle(start)} – ${shortDateTitle(end)}` : shortDateTitle(start);
+}
+
 export function monthGrid(cursor: Date): Date[] {
   const first = new Date(cursor.getFullYear(), cursor.getMonth(), 1);
   first.setDate(1 - first.getDay());

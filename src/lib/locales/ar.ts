@@ -559,5 +559,15 @@ export const ar: Record<string, string> = {
   "The whole company": "الشركة بالكامل",
   "Can manage {name}: its departments, events and people.": "يدير {name}: أقسامها وأحداثها وأفرادها.",
   "Other departments": "أقسام أخرى",
-  "{name} (all teams)": "{name} (كل الفرق)"
+  "{name} (all teams)": "{name} (كل الفرق)",
+  "How many days?": "كم يومًا؟",
+  "One day": "يوم واحد",
+  "{n} days": "{n} أيام",
+  "Other end date": "تاريخ انتهاء آخر",
+  "Last day": "آخر يوم",
+  "{start} to {end} ({n} days)": "من {start} إلى {end} ({n} أيام)",
+  "{start} to {end}": "من {start} إلى {end}",
+  "The end date must be on or after the start date.": "يجب أن يكون تاريخ الانتهاء في يوم البدء أو بعده.",
+  "An event can last at most one year.": "لا يمكن أن يستمر الحدث أكثر من سنة.",
+  "Events lasting several days are not switched on yet. Ask your calendar admin.": "الأحداث متعددة الأيام غير مفعّلة بعد. تواصل مع مسؤول التقويم."
 };

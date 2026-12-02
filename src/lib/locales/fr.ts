@@ -517,5 +517,15 @@ export const fr: Record<string, string> = {
   "The whole company": "Toute l'entreprise",
   "Can manage {name}: its departments, events and people.": "Gère {name} : ses départements, événements et personnes.",
   "Other departments": "Autres départements",
-  "{name} (all teams)": "{name} (toutes les équipes)"
+  "{name} (all teams)": "{name} (toutes les équipes)",
+  "How many days?": "Combien de jours ?",
+  "One day": "Un jour",
+  "{n} days": "{n} jours",
+  "Other end date": "Autre date de fin",
+  "Last day": "Dernier jour",
+  "{start} to {end} ({n} days)": "Du {start} au {end} ({n} jours)",
+  "{start} to {end}": "Du {start} au {end}",
+  "The end date must be on or after the start date.": "La date de fin doit être le jour du début ou après.",
+  "An event can last at most one year.": "Un événement peut durer au plus un an.",
+  "Events lasting several days are not switched on yet. Ask your calendar admin.": "Les événements sur plusieurs jours ne sont pas encore activés. Contactez votre administrateur."
 };

@@ -59,6 +59,8 @@ export interface CalendarEvent {
   id: string;
   title: string;
   date: string;
+  /** Last day (inclusive) of an event that lasts several days; empty for one day. */
+  end_date?: string | null;
   notes?: string | null;
   group_id: string;
   /** With team visibility: the one team the event is shared with (empty = its own team). */
@@ -97,6 +99,8 @@ export interface OrgSummary {
 export interface EventDraft {
   title: string;
   date: string;
+  /** Last day of a several-day event ('' = one day). */
+  end_date: string;
   notes: string;
   group_id: string;
   visibility: 'private' | 'group' | 'company';
@@ -112,6 +116,21 @@ export interface EventDraft {
   topic: string;
   /** Form state only: "Specific departments or sub-groups" is chosen (even before any is picked). */
   share_specific?: boolean;
+}
+
+/** The last day of an event (its date for a one-day event). */
+export function lastDayOf(event: Pick<CalendarEvent, 'date' | 'end_date'>): string {
+  return event.end_date && event.end_date > event.date ? event.end_date : event.date;
+}
+
+/** Does the event take place on day `key` ('YYYY-MM-DD')? */
+export function occursOn(event: Pick<CalendarEvent, 'date' | 'end_date'>, key: string): boolean {
+  return key >= event.date && key <= lastDayOf(event);
+}
+
+/** Does the event touch the period from `from` to `to` (inclusive)? */
+export function overlaps(event: Pick<CalendarEvent, 'date' | 'end_date'>, from: string, to: string): boolean {
+  return event.date <= to && lastDayOf(event) >= from;
 }
 
 /** Everyone an event is assigned to (older events only have assigned_to). */
@@ -238,6 +257,8 @@ function friendlyError(error: { message?: string; code?: string } | null): Error
     return new Error(t('You do not have permission to do that.'));
   }
   if (/ASSIGNEES:/.test(message)) return new Error(t('Everyone assigned must belong to this organization.'));
+  if (/END_DATE:/.test(message)) return new Error(t('An event can last at most one year.'));
+  if (/end_date/.test(message)) return new Error(t('Events lasting several days are not switched on yet. Ask your calendar admin.'));
   if (/SHARED_GROUPS:/.test(message)) return new Error(t('Choose departments or sub-groups from this organization.'));
   if (/foreign key/i.test(message)) {
     return new Error(t('That item is linked to something that no longer exists. Refresh and try again.'));
@@ -420,6 +441,12 @@ export function CalendarProvider({ children }: PropsWithChildren) {
         location: draft.location.trim() || null,
         team: draft.team.trim() || null,
         topic: draft.topic.trim() || null,
+        // only sent for several days, or to clear an earlier end date
+        ...(draft.end_date && draft.end_date > draft.date
+          ? { end_date: draft.end_date }
+          : id && queryClient.getQueryData<CalendarData>(dataKey(userId))?.events.find((e) => e.id === id)?.end_date
+            ? { end_date: null }
+            : {}),
       };
       const result = id
         ? await supabase.from('assignments').update(payload).eq('id', id).select('status').single()

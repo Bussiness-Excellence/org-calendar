@@ -11,6 +11,9 @@ import {
   assigneesOf,
   eventName,
   initialsFor,
+  lastDayOf,
+  occursOn,
+  overlaps,
   type CalendarEvent,
   type CalendarGroup,
   type CalendarPerson,
@@ -19,6 +22,7 @@ import {
   type OrgSummary,
 } from '@/lib/calendar-context';
 import {
+  addDaysKey,
   dateTitle,
   displayTime,
   localDateString,
@@ -26,6 +30,7 @@ import {
   monthWeeks,
   parseLocalDate,
   shortDateTitle,
+  shortRangeTitle,
   shortStampLabel,
   weekdayLabels,
 } from '@/lib/calendar-date';
@@ -201,20 +206,26 @@ export function DesktopCalendar(props: DesktopCalendarProps) {
   const byDate = useMemo(() => {
     const map = new Map<string, CalendarEvent[]>();
     for (const e of shown) {
-      const list = map.get(e.date);
-      if (list) list.push(e);
-      else map.set(e.date, [e]);
+      // an event lasting several days shows on each of its days
+      const last = lastDayOf(e);
+      for (let day = e.date, n = 0; day <= last && n < 400; day = addDaysKey(day, 1), n++) {
+        const list = map.get(day);
+        if (list) list.push(e);
+        else map.set(day, [e]);
+      }
     }
     return map;
   }, [shown]);
 
-  const inMonth = (e: CalendarEvent) => {
-    const d = parseLocalDate(e.date);
-    return !!d && d.getFullYear() === cursor.getFullYear() && d.getMonth() === cursor.getMonth();
-  };
+  const inMonth = (e: CalendarEvent) =>
+    overlaps(
+      e,
+      localDateString(new Date(cursor.getFullYear(), cursor.getMonth(), 1)),
+      localDateString(new Date(cursor.getFullYear(), cursor.getMonth() + 1, 0)),
+    );
   const monthEvents = shown.filter(inMonth);
   // Sidebar counters: today, this week (Sunday to Saturday), my open tasks
-  const todayCount = events.filter((e) => e.date === today).length;
+  const todayCount = events.filter((e) => occursOn(e, today)).length;
   const thisWeek = useMemo(() => {
     const start = weekStart(today);
     return new Set(Array.from({ length: 7 }, (_, i) => {
@@ -223,8 +234,8 @@ export function DesktopCalendar(props: DesktopCalendarProps) {
       return localDateString(d);
     }));
   }, [today]);
-  const weekCount = events.filter((e) => thisWeek.has(e.date)).length;
-  const myTaskCount = me ? (allEvents ?? events).filter((e) => assigneesOf(e).includes(me) && e.date >= today).length : 0;
+  const weekCount = events.filter((e) => [...thisWeek].some((day) => occursOn(e, day))).length;
+  const myTaskCount = me ? (allEvents ?? events).filter((e) => assigneesOf(e).includes(me) && lastDayOf(e) >= today).length : 0;
   const weekDays = useMemo(() => {
     const start = weekStart(selectedDate);
     return Array.from({ length: 7 }, (_, i) => {
@@ -501,7 +512,7 @@ export function DesktopCalendar(props: DesktopCalendarProps) {
                 <View key={e.id} style={[styles.reviewCard, { borderColor: colors.border, backgroundColor: colors.secondary }]}>
                   <Pressable onPress={() => onOpenEvent(e)} accessibilityRole="button">
                     <Text style={[styles.reviewTitle, { color: colors.foreground }]}>{eventName(e)}</Text>
-                    <Text style={[styles.reviewMeta, { color: colors.mutedForeground }]}>{personName(e)} · {shortDateTitle(e.date)}</Text>
+                    <Text style={[styles.reviewMeta, { color: colors.mutedForeground }]}>{personName(e)} · {shortRangeTitle(e.date, e.end_date)}</Text>
                   </Pressable>
                   <View style={styles.reviewActions}>
                     <Pressable disabled={busy} onPress={() => onApprove(e)} style={[styles.approve, { backgroundColor: colors.primary }]} accessibilityRole="button" accessibilityLabel={t('Approve {title}', { title: eventName(e) })}>
@@ -738,8 +749,8 @@ function SearchBox({
         .filter((e) => hit(e.title) || hit(e.notes) || hit(e.topic) || hit(e.team) || hit(e.location))
         .sort((a, b) => {
           // upcoming first, then the most recent past ones
-          const fa = a.date >= today;
-          const fb = b.date >= today;
+          const fa = lastDayOf(a) >= today;
+          const fb = lastDayOf(b) >= today;
           if (fa !== fb) return fa ? -1 : 1;
           return fa ? a.date.localeCompare(b.date) : b.date.localeCompare(a.date);
         })
@@ -788,7 +799,7 @@ function SearchBox({
               <View style={{ flex: 1, minWidth: 0 }}>
                 <Text numberOfLines={1} style={[styles.resultTitle, { color: colors.foreground }]}>{eventName(e)}</Text>
                 <Text numberOfLines={1} style={[styles.resultMeta, { color: colors.mutedForeground }]}>
-                  {shortDateTitle(e.date)}{e.time_start ? ` · ${displayTime(e.time_start)}` : ''} · {groupName(e.group_id)}
+                  {shortRangeTitle(e.date, e.end_date)}{e.time_start ? ` · ${displayTime(e.time_start)}` : ''} · {groupName(e.group_id)}
                 </Text>
               </View>
             </Pressable>
@@ -871,6 +882,12 @@ function EventChip({
             </View>
           </View>
           <Text style={[styles.richTitle, { color: colors.foreground }]}>{eventName(event)}</Text>
+          {lastDayOf(event) !== event.date ? (
+            <View style={styles.richLine}>
+              <Feather name="calendar" size={11} color={chip.text} />
+              <Text style={[styles.richTime, { color: chip.text }]}>{shortRangeTitle(event.date, event.end_date)}</Text>
+            </View>
+          ) : null}
           {time ? <Text style={[styles.richTime, { color: chip.text }]}>{time}{event.time_end ? ` – ${displayTime(event.time_end)}` : ''}</Text> : null}
           {event.team ? (
             <View style={styles.richLine}>
