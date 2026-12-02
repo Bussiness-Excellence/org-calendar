@@ -1033,13 +1033,8 @@ export default function CalendarScreen() {
                   setField={setDraftField}
                   groups={groupOptions}
                   shareGroups={groups}
-                  people={people.filter(
-                    (person) =>
-                      person.is_active &&
-                      (profile?.role === 'super_admin' ||
-                        inTree(groups, person.group_id, departmentOf(groups, draft.group_id)?.id ?? draft.group_id) ||
-                        person.role === 'super_admin'),
-                  )}
+                  // anyone in the company can be assigned (one company across departments and trees)
+                  people={people.filter((person) => person.is_active)}
                   teamSuggestions={teamSuggestions}
                   colors={colors}
                   testIDPrefix="event-form"
