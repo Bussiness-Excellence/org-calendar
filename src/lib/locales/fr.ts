@@ -527,5 +527,6 @@ export const fr: Record<string, string> = {
   "{start} to {end}": "Du {start} au {end}",
   "The end date must be on or after the start date.": "La date de fin doit être le jour du début ou après.",
   "An event can last at most one year.": "Un événement peut durer au plus un an.",
-  "Events lasting several days are not switched on yet. Ask your calendar admin.": "Les événements sur plusieurs jours ne sont pas encore activés. Contactez votre administrateur."
+  "Events lasting several days are not switched on yet. Ask your calendar admin.": "Les événements sur plusieurs jours ne sont pas encore activés. Contactez votre administrateur.",
+  "Your department, filled in automatically": "Votre département, rempli automatiquement"
 };

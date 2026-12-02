@@ -1427,6 +1427,11 @@ function EventForm({
 }) {
   const [openTime, setOpenTime] = useState<'start' | 'end' | null>(null);
   const [customEnd, setCustomEnd] = useState(false);
+  // Department: filled in (the creator's own); "Change" opens the full list
+  const [pickDept, setPickDept] = useState(false);
+  const { profile: me } = useCalendar();
+  const ownGroupId = me?.group_id ?? null;
+  const currentGroup = groups.find((group) => group.id === draft.group_id) ?? null;
   // number of days the event lasts (1 when there is no valid end date)
   const span =
     draft.end_date && parseLocalDate(draft.end_date) && parseLocalDate(draft.date) && draft.end_date > draft.date
@@ -1605,7 +1610,33 @@ function EventForm({
         </Text>
       )}
 
-      {groups.length ? (
+      {groups.length && currentGroup && !pickDept ? (
+        <>
+          <Text style={[styles.fieldLabel, styles.fieldGap, { color: colors.secondaryForeground }]}>{t('Department')}</Text>
+          <View
+            testID={`${testIDPrefix}-dept`}
+            style={[styles.deptFixed, { borderColor: colors.border, backgroundColor: colors.card }]}
+          >
+            <View style={[styles.eventDot, { backgroundColor: currentGroup.color || colors.primary }]} />
+            <Text numberOfLines={1} style={[styles.deptFixedText, { color: colors.foreground }]}>
+              {groupPath(shareGroups, currentGroup.id, currentGroup.name)}
+            </Text>
+            {groups.length > 1 ? (
+              <Pressable
+                testID={`${testIDPrefix}-dept-change`}
+                onPress={() => setPickDept(true)}
+                hitSlop={8}
+                accessibilityRole="button"
+              >
+                <Text style={[styles.deptChange, { color: colors.primary }]}>{t('Change')}</Text>
+              </Pressable>
+            ) : null}
+          </View>
+          {currentGroup.id === ownGroupId ? (
+            <Text style={[styles.fieldHint, { color: colors.mutedForeground }]}>{t('Your department, filled in automatically')}</Text>
+          ) : null}
+        </>
+      ) : groups.length ? (
         <>
           <Text style={[styles.fieldLabel, styles.fieldGap, { color: colors.secondaryForeground }]}>
             {t('Department / sub-group')}
@@ -1621,6 +1652,7 @@ function EventForm({
                     if (visibilityChoice === 'sub') setField('shared_group_ids', []);
                     if (visibilityChoice === 'dept') setField('shared_group_ids', group.parent_id ? [group.parent_id] : []);
                     setField('group_id', group.id);
+                    setPickDept(false);
                   }}
                   style={[
                     styles.choiceChip,
@@ -2314,6 +2346,9 @@ const styles = StyleSheet.create({
   sheetTitle: { fontSize: 20, fontFamily: 'Inter_700Bold', letterSpacing: -0.4 },
   sheetSubtitle: { fontSize: 12, marginTop: 4, lineHeight: 18 },
   eventPlace: { fontFamily: 'Inter_700Bold' },
+  deptFixed: { flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, borderStyle: 'dashed', borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12 },
+  deptFixedText: { flex: 1, fontSize: 15, fontFamily: 'Inter_600SemiBold' },
+  deptChange: { fontSize: 14, fontFamily: 'Inter_700Bold' },
   rangeNote: { marginTop: 8, fontSize: 13, fontFamily: 'Inter_600SemiBold' },
   teamField: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   teamFieldText: { flex: 1, fontSize: 15, fontFamily: 'Inter_500Medium' },

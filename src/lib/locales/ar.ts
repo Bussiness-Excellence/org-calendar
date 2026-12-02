@@ -569,5 +569,6 @@ export const ar: Record<string, string> = {
   "{start} to {end}": "من {start} إلى {end}",
   "The end date must be on or after the start date.": "يجب أن يكون تاريخ الانتهاء في يوم البدء أو بعده.",
   "An event can last at most one year.": "لا يمكن أن يستمر الحدث أكثر من سنة.",
-  "Events lasting several days are not switched on yet. Ask your calendar admin.": "الأحداث متعددة الأيام غير مفعّلة بعد. تواصل مع مسؤول التقويم."
+  "Events lasting several days are not switched on yet. Ask your calendar admin.": "الأحداث متعددة الأيام غير مفعّلة بعد. تواصل مع مسؤول التقويم.",
+  "Your department, filled in automatically": "قسمك، يُملأ تلقائيًا"
 };
