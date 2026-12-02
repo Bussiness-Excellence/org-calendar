@@ -528,5 +528,11 @@ export const fr: Record<string, string> = {
   "The end date must be on or after the start date.": "La date de fin doit être le jour du début ou après.",
   "An event can last at most one year.": "Un événement peut durer au plus un an.",
   "Events lasting several days are not switched on yet. Ask your calendar admin.": "Les événements sur plusieurs jours ne sont pas encore activés. Contactez votre administrateur.",
-  "Your department, filled in automatically": "Votre département, rempli automatiquement"
+  "Your department, filled in automatically": "Votre département, rempli automatiquement",
+  "Engage with": "Impliquer",
+  "Type a name to engage…": "Saisissez un nom à impliquer…",
+  "{n} person engaged": "{n} personne impliquée",
+  "{n} people engaged": "{n} personnes impliquées",
+  "Nobody engaged yet.": "Personne d'impliqué pour l'instant.",
+  "Engaged": "Impliqués"
 };

@@ -570,5 +570,11 @@ export const ar: Record<string, string> = {
   "The end date must be on or after the start date.": "يجب أن يكون تاريخ الانتهاء في يوم البدء أو بعده.",
   "An event can last at most one year.": "لا يمكن أن يستمر الحدث أكثر من سنة.",
   "Events lasting several days are not switched on yet. Ask your calendar admin.": "الأحداث متعددة الأيام غير مفعّلة بعد. تواصل مع مسؤول التقويم.",
-  "Your department, filled in automatically": "قسمك، يُملأ تلقائيًا"
+  "Your department, filled in automatically": "قسمك، يُملأ تلقائيًا",
+  "Engage with": "إشراك",
+  "Type a name to engage…": "اكتب اسمًا لإشراكه…",
+  "{n} person engaged": "{n} شخص مشارك",
+  "{n} people engaged": "{n} أشخاص مشاركون",
+  "Nobody engaged yet.": "لم يُشرَك أحد بعد.",
+  "Engaged": "المشاركون"
 };

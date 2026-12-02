@@ -1682,7 +1682,7 @@ function EventForm({
       ) : null}
 
       <Text style={[styles.fieldLabel, styles.fieldGap, { color: colors.secondaryForeground }]}>
-        {t('Assign to')}
+        {t('Engage with')}
       </Text>
       <AssigneePicker
         value={draft.assignees}
@@ -1876,7 +1876,7 @@ function AssigneePicker({
           testID={`${testID}-search`}
           value={query}
           onChangeText={setQuery}
-          placeholder={chosen.length ? t('Add another person…') : t('Type a name to assign…')}
+          placeholder={chosen.length ? t('Add another person…') : t('Type a name to engage…')}
           placeholderTextColor={colors.mutedForeground}
           autoCorrect={false}
           autoCapitalize="none"
@@ -1932,7 +1932,7 @@ function AssigneePicker({
         <Text style={[styles.fieldHint, { color: colors.mutedForeground }]}>{t('No one matches “{q}”.', { q: query.trim() })}</Text>
       ) : (
         <Text style={[styles.fieldHint, { color: colors.mutedForeground }]}>
-          {chosen.length ? tn(chosen.length, '{n} person assigned', '{n} people assigned') : t('Not assigned to anyone yet.')}
+          {chosen.length ? tn(chosen.length, '{n} person engaged', '{n} people engaged') : t('Nobody engaged yet.')}
         </Text>
       )}
     </View>
@@ -2182,7 +2182,7 @@ function EventDetails({
       {event.team ? <InfoRow icon="flag" label={t('Team')} value={event.team} /> : null}
       {event.location ? <InfoRow icon="map-pin" label={t('Location')} value={event.location} strong /> : null}
       <InfoRow icon="users" label={t('Department')} value={groupName} detailColor={groupColor} />
-      <InfoRow icon="user" label={t('Assigned to')} value={assignedName} multiline />
+      <InfoRow icon="user" label={t('Engaged')} value={assignedName} multiline />
       <InfoRow icon="eye" label={t('Visibility')} value={audience} />
       {event.notes ? <InfoRow icon="file-text" label={t('Notes')} value={event.notes} multiline /> : null}
       {event.created_at ? (
