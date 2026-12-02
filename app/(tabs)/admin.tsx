@@ -38,11 +38,9 @@ type Colors = ReturnType<typeof useColors>;
 
 const errorText = (cause: unknown, fallback: string) => (cause instanceof Error ? cause.message : fallback);
 
+/** The default temporary password for new accounts and resets (changed at first sign-in). */
 function tempPassword(): string {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
-  let out = '';
-  for (let i = 0; i < 10; i++) out += chars[Math.floor(Math.random() * chars.length)];
-  return out;
+  return '@1234567';
 }
 
 export default function AdminScreen() {
