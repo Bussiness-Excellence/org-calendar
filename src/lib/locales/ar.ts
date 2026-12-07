@@ -582,5 +582,6 @@ export const ar: Record<string, string> = {
   "Everyone in {group}": "كل من في {group}",
   "Nobody in this department yet.": "لا يوجد أحد في هذا القسم بعد.",
   "Choose at least one person to share with.": "اختر شخصًا واحدًا على الأقل للمشاركة معه.",
-  "Sharing with specific people is not switched on yet. Ask your calendar admin.": "المشاركة مع أشخاص محددين غير مفعّلة بعد. تواصل مع مسؤول التقويم."
+  "Sharing with specific people is not switched on yet. Ask your calendar admin.": "المشاركة مع أشخاص محددين غير مفعّلة بعد. تواصل مع مسؤول التقويم.",
+  "Custom": "مخصص"
 };

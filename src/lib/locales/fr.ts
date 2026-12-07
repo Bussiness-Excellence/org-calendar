@@ -540,5 +540,6 @@ export const fr: Record<string, string> = {
   "Everyone in {group}": "Tout le monde dans {group}",
   "Nobody in this department yet.": "Personne dans ce département pour l'instant.",
   "Choose at least one person to share with.": "Choisissez au moins une personne avec qui partager.",
-  "Sharing with specific people is not switched on yet. Ask your calendar admin.": "Le partage avec des personnes précises n'est pas encore activé. Contactez votre administrateur."
+  "Sharing with specific people is not switched on yet. Ask your calendar admin.": "Le partage avec des personnes précises n'est pas encore activé. Contactez votre administrateur.",
+  "Custom": "Personnalisé"
 };

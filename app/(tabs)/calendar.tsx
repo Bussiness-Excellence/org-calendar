@@ -1721,7 +1721,7 @@ function EventForm({
             // "Specific departments" is replaced by "Specific people" (with "Everyone in <department>");
             // it only still shows for an older event that uses it
             ...(visibilityChoice === 'specific' ? [['specific', t('Specific departments or sub-groups')] as const] : []),
-            ['people', t('Specific people')],
+            ['people', t('Custom')],
             ['company', t('Everyone')],
           ] as const
         ).map(([value, label]) => (
