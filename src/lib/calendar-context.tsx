@@ -61,6 +61,8 @@ export interface CalendarEvent {
   date: string;
   /** Last day (inclusive) of an event that lasts several days; empty for one day. */
   end_date?: string | null;
+  /** People (besides the creator and those engaged) an 'Only me' event is shown to. */
+  viewer_ids?: string[];
   notes?: string | null;
   group_id: string;
   /** With team visibility: the one team the event is shared with (empty = its own team). */
@@ -116,6 +118,10 @@ export interface EventDraft {
   topic: string;
   /** Form state only: "Specific departments or sub-groups" is chosen (even before any is picked). */
   share_specific?: boolean;
+  /** People the event is shown to (visibility 'Specific people'). */
+  viewer_ids: string[];
+  /** Form only: 'Specific people' was chosen. */
+  share_people?: boolean;
 }
 
 /** The last day of an event (its date for a one-day event). */
@@ -258,6 +264,8 @@ function friendlyError(error: { message?: string; code?: string } | null): Error
   }
   if (/ASSIGNEES:/.test(message)) return new Error(t('Everyone assigned must belong to this organization.'));
   if (/END_DATE:/.test(message)) return new Error(t('An event can last at most one year.'));
+  if (/VIEWERS:/.test(message)) return new Error(message.replace(/^.*VIEWERS:\s*/, ''));
+  if (/viewer_ids/.test(message)) return new Error(t('Sharing with specific people is not switched on yet. Ask your calendar admin.'));
   if (/end_date/.test(message)) return new Error(t('Events lasting several days are not switched on yet. Ask your calendar admin.'));
   if (/SHARED_GROUPS:/.test(message)) return new Error(t('Choose departments or sub-groups from this organization.'));
   if (/foreign key/i.test(message)) {
@@ -422,7 +430,8 @@ export function CalendarProvider({ children }: PropsWithChildren) {
     ]);
   }, [queryClient, userId]);
 
-  const approvalsOn = !!org?.pro_active;
+  // EIPICO: every event is published at once, with no admin approval.
+  const approvalsOn = false;
 
   const saveEvent = useCallback(
     async (id: string | null, draft: EventDraft) => {
@@ -434,6 +443,12 @@ export function CalendarProvider({ children }: PropsWithChildren) {
         group_id: draft.group_id,
         visibility: draft.visibility,
         shared_group_ids: draft.visibility === 'group' ? draft.shared_group_ids : [],
+        // only sent when used (or to clear an earlier list)
+        ...(draft.visibility === 'private' && draft.viewer_ids.length
+          ? { viewer_ids: draft.viewer_ids }
+          : id && queryClient.getQueryData<CalendarData>(dataKey(userId))?.events.find((e) => e.id === id)?.viewer_ids?.length
+            ? { viewer_ids: [] }
+            : {}),
         color: draft.color,
         time_start: draft.time_start.trim() || null,
         time_end: draft.time_end.trim() || null,

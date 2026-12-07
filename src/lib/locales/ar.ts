@@ -576,5 +576,11 @@ export const ar: Record<string, string> = {
   "{n} person engaged": "{n} شخص مشارك",
   "{n} people engaged": "{n} أشخاص مشاركون",
   "Nobody engaged yet.": "لم يُشرَك أحد بعد.",
-  "Engaged": "المشاركون"
+  "Engaged": "المشاركون",
+  "Specific people": "أشخاص محددون",
+  "pick a department, then tick people": "اختر قسمًا ثم حدد الأشخاص",
+  "Everyone in {group}": "كل من في {group}",
+  "Nobody in this department yet.": "لا يوجد أحد في هذا القسم بعد.",
+  "Choose at least one person to share with.": "اختر شخصًا واحدًا على الأقل للمشاركة معه.",
+  "Sharing with specific people is not switched on yet. Ask your calendar admin.": "المشاركة مع أشخاص محددين غير مفعّلة بعد. تواصل مع مسؤول التقويم."
 };

@@ -23,7 +23,7 @@ import { NotificationsBell } from '@/components/NotificationsBell';
 import { KeyboardAwareScrollViewCompat } from '@/components/KeyboardAwareScrollViewCompat';
 import { TimeField, TimePanel, oneHourLater } from '@/components/TimePicker';
 import { TeamMemberList, memberCountLabel } from '@/components/TeamMembers';
-import { departmentOf, findGroup, groupPath, inTree, managedGroupIds, manages, membersOf, orderedGroups } from '@/lib/departments';
+import { departmentOf, departmentsOf, findGroup, groupPath, inTree, managedGroupIds, manages, membersOf, orderedGroups } from '@/lib/departments';
 import { useColors } from '@/hooks/useColors';
 import {
   canEditEvent,
@@ -53,6 +53,7 @@ const emptyDraft = (date: string, groupId: string, color: string): EventDraft =>
   title: '',
   date,
   end_date: '',
+  viewer_ids: [],
   notes: '',
   group_id: groupId,
   visibility: 'private',
@@ -199,6 +200,8 @@ export default function CalendarScreen() {
       title: event.title,
       date: event.date,
       end_date: event.end_date && event.end_date > event.date ? event.end_date : '',
+      viewer_ids: event.visibility === 'private' ? event.viewer_ids ?? [] : [],
+      share_people: event.visibility === 'private' && !!event.viewer_ids?.length,
       notes: event.notes ?? '',
       group_id: event.group_id,
       visibility: event.visibility ?? 'private',
@@ -242,6 +245,10 @@ export default function CalendarScreen() {
     }
     if (!draft.group_id) {
       setFormError(t('Choose a department or sub-group for this event.'));
+      return;
+    }
+    if (draft.visibility === 'private' && draft.share_people && draft.viewer_ids.length === 0) {
+      setFormError(t('Choose at least one person to share with.'));
       return;
     }
     if (draft.visibility === 'group' && draft.share_specific && draft.shared_group_ids.length === 0) {
@@ -367,7 +374,12 @@ export default function CalendarScreen() {
   const groupName = (id: string) => groupPath(groups, id, t('Department'));
   const audienceLabel = (event: CalendarEvent) => {
     if (event.visibility === 'company') return t('Everyone');
-    if (event.visibility !== 'group') return t('Only me');
+    if (event.visibility !== 'group') {
+      const viewers = (event.viewer_ids ?? [])
+        .map((id) => people.find((person) => person.id === id)?.full_name)
+        .filter((name): name is string => !!name);
+      return viewers.length ? viewers.join(', ') : t('Only me');
+    }
     const targets = audienceGroupsOf(event);
     if (targets.length > 1) return targets.map((id) => groupName(id)).join(', ');
     const target = targets[0];
@@ -1440,7 +1452,7 @@ function EventForm({
   const owner = findGroup(shareGroups, draft.group_id);
   const ownerIsSub = !!owner?.parent_id;
   const ownDept = departmentOf(shareGroups, draft.group_id);
-  type Choice = 'private' | 'sub' | 'dept' | 'specific' | 'company';
+  type Choice = 'private' | 'sub' | 'dept' | 'specific' | 'people' | 'company';
   const ids = draft.shared_group_ids;
   const visibilityChoice: Choice =
     draft.visibility === 'group'
@@ -1453,12 +1465,16 @@ function EventForm({
             : 'specific'
       : draft.visibility === 'company'
         ? 'company'
-        : 'private';
+        : draft.share_people || draft.viewer_ids.length
+          ? 'people'
+          : 'private';
   const shareChoices = orderedGroups(shareGroups);
   const chooseVisibility = (value: Choice) => {
     setField('share_specific', value === 'specific');
-    if (value === 'private' || value === 'company') {
-      setField('visibility', value);
+    setField('share_people', value === 'people');
+    if (value !== 'people') setField('viewer_ids', []);
+    if (value === 'private' || value === 'company' || value === 'people') {
+      setField('visibility', value === 'company' ? 'company' : 'private');
       setField('shared_group_ids', []);
       return;
     }
@@ -1703,6 +1719,7 @@ function EventForm({
             ...(ownerIsSub ? [['sub', t('My sub-group')] as const] : []),
             ['dept', t('My department')],
             ['specific', t('Specific departments or sub-groups')],
+            ['people', t('Specific people')],
             ['company', t('Everyone')],
           ] as const
         ).map(([value, label]) => (
@@ -1751,6 +1768,17 @@ function EventForm({
             })}
           </View>
         </>
+      ) : null}
+
+      {visibilityChoice === 'people' ? (
+        <ViewerPicker
+          value={draft.viewer_ids}
+          onChange={(list) => setField('viewer_ids', list)}
+          people={people.filter((person) => person.id !== me?.id)}
+          groups={shareGroups}
+          colors={colors}
+          testIDPrefix={testIDPrefix}
+        />
       ) : null}
 
       <Text style={[styles.fieldLabel, styles.fieldGap, { color: colors.secondaryForeground }]}>
@@ -1936,6 +1964,115 @@ function AssigneePicker({
         </Text>
       )}
     </View>
+  );
+}
+
+/** Visibility "Specific people": pick a department, then tick people in it (several departments can be mixed). */
+function ViewerPicker({
+  value,
+  onChange,
+  people,
+  groups,
+  colors,
+  testIDPrefix,
+}: {
+  value: string[];
+  onChange: (list: string[]) => void;
+  people: CalendarPerson[];
+  groups: CalendarGroup[];
+  colors: ReturnType<typeof useColors>;
+  testIDPrefix: string;
+}) {
+  const departments = departmentsOf(groups);
+  const [dept, setDept] = useState<string>(departments[0]?.id ?? '');
+  const members = people
+    .filter((person) => person.group_id && inTree(groups, person.group_id, dept))
+    .sort((a, b) => a.full_name.localeCompare(b.full_name));
+  const allOn = members.length > 0 && members.every((person) => value.includes(person.id));
+  const toggle = (id: string) => onChange(value.includes(id) ? value.filter((x) => x !== id) : [...value, id]);
+  const chosen = value
+    .map((id) => people.find((person) => person.id === id))
+    .filter((person): person is CalendarPerson => !!person);
+  return (
+    <>
+      <Text style={[styles.fieldLabel, styles.fieldGap, { color: colors.secondaryForeground }]}>
+        {t('Share with')} <Text style={{ color: colors.mutedForeground, fontFamily: 'Inter_400Regular' }}>· {t('pick a department, then tick people')}</Text>
+      </Text>
+      {chosen.length ? (
+        <View style={[styles.choiceWrap, { marginBottom: 8 }]}>
+          {chosen.map((person) => (
+            <Pressable
+              key={person.id}
+              onPress={() => toggle(person.id)}
+              style={[styles.choiceChip, { backgroundColor: colors.accent, borderColor: colors.primary }]}
+              accessibilityRole="button"
+              accessibilityLabel={t('Remove {name}', { name: person.full_name })}
+            >
+              <Text style={[styles.choiceText, { color: colors.primary }]}>{person.full_name}</Text>
+              <Feather name="x" size={13} color={colors.primary} />
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.choiceScroll}>
+        {departments.map((group) => {
+          const count = people.filter((person) => person.group_id && inTree(groups, person.group_id, group.id) && value.includes(person.id)).length;
+          return (
+            <ChoiceChip
+              key={group.id}
+              label={count ? `${group.name} (${count})` : group.name}
+              selected={dept === group.id}
+              onPress={() => setDept(group.id)}
+            />
+          );
+        })}
+      </ScrollView>
+      <View style={[styles.teamList, { backgroundColor: colors.card, borderColor: colors.border }]}>
+        {members.length ? (
+          <Pressable
+            testID={`${testIDPrefix}-viewers-all`}
+            onPress={() =>
+              onChange(
+                allOn
+                  ? value.filter((id) => !members.some((person) => person.id === id))
+                  : [...new Set([...value, ...members.map((person) => person.id)])],
+              )
+            }
+            style={[styles.teamRow, { borderTopColor: colors.border, backgroundColor: colors.background }]}
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: allOn }}
+          >
+            <View style={[styles.teamCheck, { borderColor: allOn ? colors.primary : colors.border, backgroundColor: allOn ? colors.primary : 'transparent' }]}>
+              {allOn ? <Feather name="check" size={12} color={colors.primaryForeground} /> : null}
+            </View>
+            <Text style={[styles.teamRowText, styles.teamHeadText, { color: colors.foreground }]}>{t('Everyone in {group}', { group: findGroup(groups, dept)?.name ?? '' })}</Text>
+          </Pressable>
+        ) : (
+          <Text style={[styles.fieldHint, { color: colors.mutedForeground, padding: 14 }]}>{t('Nobody in this department yet.')}</Text>
+        )}
+        {members.map((person) => {
+          const on = value.includes(person.id);
+          return (
+            <Pressable
+              key={person.id}
+              testID={`${testIDPrefix}-viewer-${person.id}`}
+              onPress={() => toggle(person.id)}
+              style={[styles.teamRow, { borderTopColor: colors.border }]}
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: on }}
+            >
+              <View style={[styles.teamCheck, { borderColor: on ? colors.primary : colors.border, backgroundColor: on ? colors.primary : 'transparent' }]}>
+                {on ? <Feather name="check" size={12} color={colors.primaryForeground} /> : null}
+              </View>
+              <Text style={[styles.teamRowText, { color: colors.foreground }]}>{person.full_name}</Text>
+              {person.group_id && person.group_id !== dept ? (
+                <Text style={[styles.fieldHint, { color: colors.mutedForeground, marginTop: 0 }]}>{findGroup(groups, person.group_id)?.name}</Text>
+              ) : null}
+            </Pressable>
+          );
+        })}
+      </View>
+    </>
   );
 }
 
