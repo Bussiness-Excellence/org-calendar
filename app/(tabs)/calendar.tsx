@@ -1718,7 +1718,9 @@ function EventForm({
             ['private', t('Only me')],
             ...(ownerIsSub ? [['sub', t('My sub-group')] as const] : []),
             ['dept', t('My department')],
-            ['specific', t('Specific departments or sub-groups')],
+            // "Specific departments" is replaced by "Specific people" (with "Everyone in <department>");
+            // it only still shows for an older event that uses it
+            ...(visibilityChoice === 'specific' ? [['specific', t('Specific departments or sub-groups')] as const] : []),
             ['people', t('Specific people')],
             ['company', t('Everyone')],
           ] as const
